@@ -36,7 +36,10 @@ type CloneResult struct {
 func (g *GitClient) Clone(ctx context.Context, remoteURL, repoPublicID, sshKeyPEM string) (*CloneResult, error) {
 	localPath := filepath.Join(g.baseDir, repoPublicID)
 	if _, err := os.Stat(localPath); err == nil {
-		// 目录已存在，直接返回路径
+		// 目录已存在时仍补齐 submodule，兼容早期只 clone 主仓库的工作树。
+		if err := g.syncSubmodules(ctx, localPath, sshKeyPEM); err != nil {
+			return nil, err
+		}
 		hash, err := g.currentCommit(ctx, localPath, sshKeyPEM)
 		if err != nil {
 			return nil, err
@@ -49,6 +52,13 @@ func (g *GitClient) Clone(ctx context.Context, remoteURL, repoPublicID, sshKeyPE
 	args := []string{"clone", "--filter=blob:none", "--no-checkout", remoteURL, localPath}
 	if err := g.runGit(ctx, g.baseDir, sshKeyPEM, args...); err != nil {
 		return nil, fmt.Errorf("git clone: %w", err)
+	}
+	branch, err := g.defaultBranch(ctx, localPath, sshKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.Checkout(ctx, localPath, branch, sshKeyPEM); err != nil {
+		return nil, err
 	}
 	hash, err := g.currentCommit(ctx, localPath, sshKeyPEM)
 	if err != nil {
@@ -87,6 +97,9 @@ func (g *GitClient) Checkout(ctx context.Context, localPath, branch, sshKeyPEM s
 	_ = g.runGit(ctx, localPath, sshKeyPEM, "checkout", "-B", branch, "origin/"+branch)
 	if err := g.runGit(ctx, localPath, sshKeyPEM, "reset", "--hard", "origin/"+branch); err != nil {
 		return fmt.Errorf("git checkout %s: %w", branch, err)
+	}
+	if err := g.syncSubmodules(ctx, localPath, sshKeyPEM); err != nil {
+		return err
 	}
 	return nil
 }
@@ -150,6 +163,44 @@ func (g *GitClient) currentCommit(ctx context.Context, localPath, sshKeyPEM stri
 	return strings.TrimSpace(string(out)), nil
 }
 
+func (g *GitClient) defaultBranch(ctx context.Context, localPath, sshKeyPEM string) (string, error) {
+	out, err := g.outputGit(ctx, localPath, sshKeyPEM, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+	if err != nil {
+		return "", fmt.Errorf("git default branch: %w", err)
+	}
+	branch := strings.TrimSpace(string(out))
+	branch = strings.TrimPrefix(branch, "origin/")
+	if branch == "" {
+		return "", fmt.Errorf("git default branch: empty origin HEAD")
+	}
+	return branch, nil
+}
+
+func (g *GitClient) syncSubmodules(ctx context.Context, localPath, sshKeyPEM string) error {
+	if err := g.runGit(ctx, localPath, sshKeyPEM, "submodule", "sync", "--recursive"); err != nil {
+		return fmt.Errorf("git submodule sync: %w", err)
+	}
+	err := g.runGit(ctx, localPath, sshKeyPEM, "submodule", "update", "--init", "--recursive", "--filter=blob:none", "--jobs=4")
+	if err == nil {
+		return nil
+	}
+	if !isUnsupportedSubmoduleFilterError(err) {
+		return fmt.Errorf("git submodule update: %w", err)
+	}
+	if fallbackErr := g.runGit(ctx, localPath, sshKeyPEM, "submodule", "update", "--init", "--recursive", "--jobs=4"); fallbackErr != nil {
+		return fmt.Errorf("git submodule update: %w", fallbackErr)
+	}
+	return nil
+}
+
+func isUnsupportedSubmoduleFilterError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "filter") &&
+		(strings.Contains(msg, "unknown option") ||
+			strings.Contains(msg, "usage:") ||
+			strings.Contains(msg, "unrecognized option"))
+}
+
 // runGit 执行 git 命令，不捕获输出。
 func (g *GitClient) runGit(ctx context.Context, dir, sshKeyPEM string, args ...string) error {
 	_, err := g.outputGit(ctx, dir, sshKeyPEM, args...)
@@ -167,7 +218,7 @@ func (g *GitClient) outputGit(ctx context.Context, dir, sshKeyPEM string, args .
 		}
 		defer os.Remove(keyFile)
 		cmd.Env = append(os.Environ(),
-			fmt.Sprintf("GIT_SSH_COMMAND=ssh -i %s -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null", keyFile),
+			fmt.Sprintf("GIT_SSH_COMMAND=ssh -i %s -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null", keyFile),
 		)
 	} else {
 		cmd.Env = os.Environ()
@@ -181,6 +232,10 @@ func (g *GitClient) outputGit(ctx context.Context, dir, sshKeyPEM string, args .
 
 // writeTempSSHKey 将 SSH 私钥写入临时文件（权限 0600），返回文件路径。
 func writeTempSSHKey(pemContent string) (string, error) {
+	normalized, err := normalizeSSHPrivateKey(pemContent)
+	if err != nil {
+		return "", err
+	}
 	f, err := os.CreateTemp("", "deeix-ssh-key-*")
 	if err != nil {
 		return "", fmt.Errorf("create temp ssh key: %w", err)
@@ -189,12 +244,42 @@ func writeTempSSHKey(pemContent string) (string, error) {
 		_ = os.Remove(f.Name())
 		return "", err
 	}
-	if _, err = f.WriteString(pemContent); err != nil {
+	if _, err = f.WriteString(normalized); err != nil {
 		_ = os.Remove(f.Name())
 		return "", err
 	}
 	_ = f.Close()
 	return f.Name(), nil
+}
+
+func normalizeSSHPrivateKey(raw string) (string, error) {
+	key := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
+	if len(key) >= 2 {
+		first := key[0]
+		last := key[len(key)-1]
+		if (first == '"' && last == '"') || (first == '\'' && last == '\'') || (first == '`' && last == '`') {
+			key = strings.TrimSpace(key[1 : len(key)-1])
+		}
+	}
+	if key == "" {
+		return "", fmt.Errorf("ssh private key is empty")
+	}
+	if strings.HasPrefix(key, "ssh-ed25519 ") ||
+		strings.HasPrefix(key, "ssh-rsa ") ||
+		strings.HasPrefix(key, "ecdsa-sha2-") ||
+		strings.Contains(key, " PUBLIC KEY-----") {
+		return "", fmt.Errorf("ssh key must be a private key, not a public key")
+	}
+	key = strings.ReplaceAll(key, `\r\n`, "\n")
+	key = strings.ReplaceAll(key, `\n`, "\n")
+	key = strings.ReplaceAll(key, `\r`, "\n")
+	key = strings.ReplaceAll(key, "\r\n", "\n")
+	key = strings.ReplaceAll(key, "\r", "\n")
+	key = strings.TrimSpace(key)
+	if !strings.Contains(key, "-----BEGIN ") || !strings.Contains(key, "PRIVATE KEY-----") {
+		return "", fmt.Errorf("ssh key must be a PEM/OpenSSH private key")
+	}
+	return key + "\n", nil
 }
 
 func parseLsRemoteOutput(raw string) (*RemoteRefs, error) {
