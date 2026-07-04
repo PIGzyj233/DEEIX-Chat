@@ -95,7 +95,7 @@ func (s *Service) UpsertUpstreamModel(ctx context.Context, upstreamID uint, inpu
 	}
 	upstreamModelVendor := normalizeUpstreamModelVendor("", upstreamModelName, upstream.Name, upstream.BaseURL)
 	upstreamModelIcon := normalizeModelIcon("", upstreamModelVendor, upstreamModelName)
-	upstreamModel, err := s.upsertUpstreamCatalogModel(ctx, upstream.ID, upstreamModelName, protocol, kindsJSON, upstreamModelVendor, upstreamModelIcon, "active", normalizeSource(input.Source), "{}")
+	upstreamModel, err := s.upsertUpstreamCatalogModel(ctx, upstream.ID, upstreamModelName, protocol, kindsJSON, upstreamModelVendor, upstreamModelIcon, "active", normalizeSource(input.Source), "{}", input.ContextWindowSize, input.SupportsMultimodal)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +218,8 @@ func (s *Service) upsertUpstreamCatalogModel(
 	status string,
 	source string,
 	rawJSON string,
+	contextWindowSize int,
+	supportsMultimodal bool,
 ) (*domainchannel.UpstreamModel, error) {
 	bindingCode := generateBindingCode()
 	normalizedSource := normalizeSource(source)
@@ -235,6 +237,13 @@ func (s *Service) upsertUpstreamCatalogModel(
 		if strings.TrimSpace(rawJSON) == "" || strings.TrimSpace(rawJSON) == "{}" {
 			rawJSON = existing.RawJSON
 		}
+		// 仅当调用方显式提供了值时才覆盖已有元数据
+		if contextWindowSize == 0 {
+			contextWindowSize = existing.ContextWindowSize
+		}
+		if !supportsMultimodal {
+			supportsMultimodal = existing.SupportsMultimodal
+		}
 	} else if !errors.Is(err, ErrUpstreamModelNotFound) {
 		return nil, err
 	}
@@ -243,14 +252,16 @@ func (s *Service) upsertUpstreamCatalogModel(
 		rawJSON = "{}"
 	}
 	item := &domainchannel.UpstreamModel{
-		UpstreamID:        upstreamID,
-		BindingCode:       bindingCode,
-		UpstreamModelName: upstreamModelName,
-		SuggestedProtocol: suggestedProtocol,
-		KindsJSON:         kindsJSON,
-		Status:            normalizeStatus(status),
-		Source:            normalizedSource,
-		RawJSON:           strings.TrimSpace(rawJSON),
+		UpstreamID:         upstreamID,
+		BindingCode:        bindingCode,
+		UpstreamModelName:  upstreamModelName,
+		SuggestedProtocol:  suggestedProtocol,
+		KindsJSON:          kindsJSON,
+		Status:             normalizeStatus(status),
+		Source:             normalizedSource,
+		RawJSON:            strings.TrimSpace(rawJSON),
+		ContextWindowSize:  contextWindowSize,
+		SupportsMultimodal: supportsMultimodal,
 	}
 	item.Vendor = normalizeUpstreamModelVendor(vendor, upstreamModelName)
 	item.Icon = normalizeModelIcon(icon, item.Vendor, upstreamModelName)

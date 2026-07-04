@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import type {
+  AdminLLMAdapter,
   AdminLLMCompatible,
   AdminLLMStatus,
   AdminLLMUpstreamAPIKey,
@@ -12,6 +13,7 @@ import type {
 import {
   createAdminLLMUpstream,
   updateAdminLLMUpstream,
+  upsertAdminLLMUpstreamModel,
 } from "@/features/admin/api";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
 import { Button } from "@/components/ui/button";
@@ -53,6 +55,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { SpinnerLabel } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
@@ -233,6 +236,26 @@ type UpstreamSheetProps = {
   onManageModels?: (item: AdminLLMUpstreamView) => void;
 };
 
+// 快速注册模型：根据 compatible 推荐默认协议
+const COMPATIBLE_DEFAULT_PROTOCOL: Partial<Record<AdminLLMCompatible, AdminLLMAdapter>> = {
+  anthropic: "anthropic_messages",
+  openai: "openai_chat_completions",
+  google: "google_generate_content",
+  xai: "xai_responses",
+  openrouter: "openrouter_chat_completions",
+};
+
+// 快速注册模型支持的协议列表（仅 chat 类型）
+const QUICK_MODEL_PROTOCOLS: AdminLLMAdapter[] = [
+  "anthropic_messages",
+  "openai_chat_completions",
+  "openai_responses",
+  "openrouter_chat_completions",
+  "openrouter_responses",
+  "google_generate_content",
+  "xai_responses",
+];
+
 type FormState = {
   name: string;
   apiKeysLines: string;
@@ -249,6 +272,11 @@ type FormState = {
   cbDurationMin: string;
   cbWindowMin: string;
   headersJson: string;
+  // 快速注册模型字段（仅在创建模式下使用）
+  quickModelID: string;
+  quickModelProtocol: AdminLLMAdapter | "";
+  quickContextWindowSize: string;
+  quickSupportsMultimodal: boolean;
 };
 
 function buildInitialState(target: AdminLLMUpstreamView | null): FormState {
@@ -269,6 +297,10 @@ function buildInitialState(target: AdminLLMUpstreamView | null): FormState {
       cbDurationMin: "",
       cbWindowMin: "",
       headersJson: "",
+      quickModelID: "",
+      quickModelProtocol: COMPATIBLE_DEFAULT_PROTOCOL["openai"] ?? "",
+      quickContextWindowSize: "",
+      quickSupportsMultimodal: false,
     };
   }
   return {
@@ -291,6 +323,11 @@ function buildInitialState(target: AdminLLMUpstreamView | null): FormState {
     cbDurationMin: target.cbDurationMin ? String(target.cbDurationMin) : "",
     cbWindowMin: target.cbWindowMin ? String(target.cbWindowMin) : "",
     headersJson: target.headersJSON || "",
+    // 编辑模式不使用快速注册字段
+    quickModelID: "",
+    quickModelProtocol: "",
+    quickContextWindowSize: "",
+    quickSupportsMultimodal: false,
   };
 }
 
@@ -329,6 +366,7 @@ export function UpstreamSheet({
       ...prev,
       compatible: value,
       protocolDefaultsJson: "",
+      quickModelProtocol: COMPATIBLE_DEFAULT_PROTOCOL[value] ?? prev.quickModelProtocol,
     }));
   }
 
@@ -392,6 +430,23 @@ export function UpstreamSheet({
           headersJSON: form.headersJson.trim() || undefined,
         };
         const data = await createAdminLLMUpstream(token, payload);
+
+        // 若填写了快速注册模型，在上游创建成功后立即注册
+        if (form.quickModelID.trim()) {
+          const protocol = form.quickModelProtocol || "openai_chat_completions";
+          await upsertAdminLLMUpstreamModel(token, data.upstream.id, {
+            platformModelName: form.quickModelID.trim(),
+            upstreamModelName: form.quickModelID.trim(),
+            protocol: protocol as AdminLLMAdapter,
+            kindsJSON: JSON.stringify(["chat"]),
+            status: "active",
+            contextWindowSize: form.quickContextWindowSize
+              ? Number(form.quickContextWindowSize)
+              : 0,
+            supportsMultimodal: form.quickSupportsMultimodal,
+          });
+        }
+
         onSuccess(data.upstream);
         onOpenChange(false);
         onManageModels?.(data.upstream);
@@ -807,6 +862,83 @@ export function UpstreamSheet({
                   />
                 </AccordionContent>
               </AccordionItem>
+
+              {mode === "create" && (
+                <AccordionItem value="quick-model" className="border-border/60">
+                  <AccordionTrigger className="h-11 items-center py-0 text-xs font-normal text-muted-foreground hover:text-foreground hover:no-underline data-[state=open]:font-medium data-[state=open]:text-foreground [&_.accordion-trigger-icon]:translate-y-0">
+                    <span>{t("sheet.quickModel")}</span>
+                  </AccordionTrigger>
+                  <AccordionContent className="space-y-4 pb-4 pt-0">
+                    <p className="text-xs text-muted-foreground">
+                      {t("sheet.quickModelDescription")}
+                    </p>
+
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-xs font-normal text-muted-foreground" htmlFor="quick-model-id">
+                        {t("sheet.quickModelID")}
+                      </Label>
+                      <Input
+                        id="quick-model-id"
+                        placeholder={t("sheet.quickModelIDPlaceholder")}
+                        value={form.quickModelID}
+                        onChange={(e) => setField("quickModelID", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-xs font-normal text-muted-foreground">
+                        {t("sheet.quickModelProtocol")}
+                      </Label>
+                      <Select
+                        value={form.quickModelProtocol}
+                        onValueChange={(v) => setField("quickModelProtocol", v as AdminLLMAdapter)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {QUICK_MODEL_PROTOCOLS.map((p) => (
+                            <SelectItem key={p} value={p}>
+                              {resolveProtocolLabel(p)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-xs font-normal text-muted-foreground" htmlFor="quick-context-size">
+                        {t("sheet.quickModelContextWindowSize")}
+                      </Label>
+                      <Input
+                        id="quick-context-size"
+                        type="number"
+                        min={0}
+                        step={1000}
+                        placeholder={t("sheet.quickModelContextWindowSizePlaceholder")}
+                        value={form.quickContextWindowSize}
+                        onChange={(e) => setField("quickContextWindowSize", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/20 px-3 py-2.5">
+                      <Switch
+                        id="quick-multimodal"
+                        checked={form.quickSupportsMultimodal}
+                        onCheckedChange={(v) => setField("quickSupportsMultimodal", v)}
+                      />
+                      <div className="space-y-0.5">
+                        <Label htmlFor="quick-multimodal" className="text-sm font-normal cursor-pointer">
+                          {t("sheet.quickModelSupportsMultimodal")}
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          {t("sheet.quickModelSupportsMultimodalDescription")}
+                        </p>
+                      </div>
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              )}
             </Accordion>
           </div>
 

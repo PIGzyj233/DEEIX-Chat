@@ -1,0 +1,465 @@
+package codebase
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	domaincodebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/codebase"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/embedding"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+)
+
+var (
+	ErrRepoNotFound      = errors.New("code repository not found")
+	ErrIndexNotFound     = errors.New("repository index not found")
+	ErrInvalidInput      = errors.New("invalid input")
+	ErrRepoAlreadyBusy   = errors.New("repository is already being indexed")
+	ErrBranchNotAllowed  = errors.New("branch is not in the allowed list for this repository")
+)
+
+// Service 提供代码库 QA 系统的核心业务能力。
+type Service struct {
+	cfg         *config.Runtime
+	repo        repository.CodebaseRepository
+	embedClient *embedding.Client
+	indexer     *Indexer
+	gitClient   *GitClient
+	log         *zap.Logger
+}
+
+// CreateInput 定义创建代码仓库的输入。
+type CreateInput struct {
+	Name            string
+	Description     string
+	RemoteURL       string
+	SSHPrivateKey   string   // 原始 PEM 内容，服务层负责加密后存储
+	DefaultBranch   string
+	AllowedBranches []string // 允许索引的分支列表；空切片表示不限制
+}
+
+// NewService 创建服务实例。
+func NewService(
+	cfg config.Config,
+	repo repository.CodebaseRepository,
+	embedClient *embedding.Client,
+	log *zap.Logger,
+) *Service {
+	return NewServiceWithRuntime(config.NewRuntime(cfg), repo, embedClient, log)
+}
+
+// NewServiceWithRuntime 使用运行时配置容器创建服务实例。
+func NewServiceWithRuntime(
+	runtimeCfg *config.Runtime,
+	repo repository.CodebaseRepository,
+	embedClient *embedding.Client,
+	log *zap.Logger,
+) *Service {
+	cfg := runtimeCfg.Snapshot()
+	reposDir := cfg.CodebaseReposDir
+	if reposDir == "" {
+		reposDir = filepath.Join(cfg.StorageRootDir, "repos")
+	}
+	gitClient := NewGitClient(reposDir)
+	indexer := NewIndexer(repo, embedClient, gitClient, log)
+	return &Service{
+		cfg:         runtimeCfg,
+		repo:        repo,
+		embedClient: embedClient,
+		indexer:     indexer,
+		gitClient:   gitClient,
+		log:         log,
+	}
+}
+
+// ─── 仓库管理 ─────────────────────────────────────────────────────────────────
+
+// CreateRepository 注册一个新的代码仓库，并触发 git clone。
+func (s *Service) CreateRepository(ctx context.Context, userID uint, input CreateInput) (*domaincodebase.CodeRepository, error) {
+	if err := validateCreateInput(input); err != nil {
+		return nil, err
+	}
+	cfg := s.cfg.Snapshot()
+
+	// 加密 SSH 私钥
+	sshKeyEnc, err := encryptSSHKey(input.SSHPrivateKey, cfg.DataEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt ssh key: %w", err)
+	}
+
+	defaultBranch := strings.TrimSpace(input.DefaultBranch)
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	publicID := normalizePublicID(uuid.NewString())
+	reposDir := cfg.CodebaseReposDir
+	if reposDir == "" {
+		reposDir = filepath.Join(cfg.StorageRootDir, "repos")
+	}
+	localPath := filepath.Join(reposDir, publicID)
+
+	item := &domaincodebase.CodeRepository{
+		UserID:          userID,
+		PublicID:        publicID,
+		Name:            strings.TrimSpace(input.Name),
+		Description:     strings.TrimSpace(input.Description),
+		RemoteURL:       strings.TrimSpace(input.RemoteURL),
+		LocalPath:       localPath,
+		SSHKeyEnc:       sshKeyEnc,
+		DefaultBranch:   defaultBranch,
+		AllowedBranches: normalizeBranches(input.AllowedBranches),
+		SyncStatus:      domaincodebase.SyncStatusIdle,
+	}
+	if err = s.repo.CreateCodeRepository(ctx, item); err != nil {
+		return nil, err
+	}
+
+	// 异步克隆仓库（不阻塞 API 响应）
+	go s.asyncClone(item.ID, item.RemoteURL, item.PublicID, item.SSHKeyEnc)
+	return item, nil
+}
+
+// ListRepositories 分页查询当前用户的代码仓库，返回当前页数据与总数。
+func (s *Service) ListRepositories(ctx context.Context, userID uint, page, pageSize int) ([]domaincodebase.CodeRepository, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 25
+	}
+	offset := (page - 1) * pageSize
+	return s.repo.ListCodeRepositories(ctx, userID, offset, pageSize)
+}
+
+// GetRepository 查询单个代码仓库。
+func (s *Service) GetRepository(ctx context.Context, userID uint, publicID string) (*domaincodebase.CodeRepository, error) {
+	item, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, publicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+// UpdateRepository 更新仓库元信息。
+func (s *Service) UpdateRepository(ctx context.Context, userID uint, publicID string, patch domaincodebase.CodeRepositoryPatch) (*domaincodebase.CodeRepository, error) {
+	item, err := s.repo.UpdateCodeRepositoryByPublicID(ctx, userID, publicID, patch)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+// DeleteRepository 删除仓库及其所有索引和代码单元。
+func (s *Service) DeleteRepository(ctx context.Context, userID uint, publicID string) error {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, publicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrRepoNotFound
+		}
+		return err
+	}
+	indexes, err := s.repo.ListRepositoryIndexes(ctx, codeRepo.ID)
+	if err != nil {
+		return err
+	}
+	for _, idx := range indexes {
+		_ = s.repo.DeleteCodeUnitsByIndexID(ctx, idx.ID)
+		_ = s.repo.DeleteRepositoryIndexByID(ctx, idx.ID)
+	}
+	if err := s.repo.DeleteCodeRepositoryByPublicID(ctx, userID, publicID); err != nil {
+		return err
+	}
+	// 数据库记录删除成功后，清理磁盘上的本地克隆目录（尽力而为，失败不影响删除结果）。
+	s.removeLocalClone(codeRepo)
+	return nil
+}
+
+// removeLocalClone 删除仓库在磁盘上的本地克隆目录。为防止误删，仅当 LocalPath 非空
+// 且位于 repos 根目录之下时才执行删除。
+func (s *Service) removeLocalClone(codeRepo *domaincodebase.CodeRepository) {
+	localPath := strings.TrimSpace(codeRepo.LocalPath)
+	if localPath == "" {
+		return
+	}
+	cfg := s.cfg.Snapshot()
+	reposDir := cfg.CodebaseReposDir
+	if reposDir == "" {
+		reposDir = filepath.Join(cfg.StorageRootDir, "repos")
+	}
+	rel, err := filepath.Rel(reposDir, localPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		s.log.Warn("skip removing local clone outside repos dir",
+			zap.String("public_id", codeRepo.PublicID),
+			zap.String("local_path", localPath))
+		return
+	}
+	if err := os.RemoveAll(localPath); err != nil {
+		s.log.Warn("remove local clone failed",
+			zap.String("public_id", codeRepo.PublicID),
+			zap.String("local_path", localPath),
+			zap.Error(err))
+	}
+}
+
+// SyncRepository 手动触发仓库同步（git fetch + 更新默认分支索引）。
+func (s *Service) SyncRepository(ctx context.Context, userID uint, publicID string) error {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, publicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrRepoNotFound
+		}
+		return err
+	}
+	if codeRepo.SyncStatus == domaincodebase.SyncStatusSyncing {
+		return ErrRepoAlreadyBusy
+	}
+	go s.asyncSync(codeRepo)
+	return nil
+}
+
+// ─── 索引管理 ─────────────────────────────────────────────────────────────────
+
+// TriggerIndex 触发指定分支的索引（如不存在则创建，如已存在则重建）。
+func (s *Service) TriggerIndex(ctx context.Context, userID uint, repoPublicID, branch string) (*domaincodebase.RepositoryIndex, error) {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, repoPublicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		branch = codeRepo.DefaultBranch
+	}
+
+	// 校验分支是否在允许列表中（空列表表示不限制）
+	if len(codeRepo.AllowedBranches) > 0 && !isBranchAllowed(branch, codeRepo.AllowedBranches) {
+		return nil, ErrBranchNotAllowed
+	}
+
+	now := time.Now()
+	index := &domaincodebase.RepositoryIndex{
+		RepoID:      codeRepo.ID,
+		Branch:      branch,
+		IndexStatus: domaincodebase.IndexStatusPending,
+		StartedAt:   &now,
+	}
+	if err = s.repo.UpsertRepositoryIndex(ctx, index); err != nil {
+		return nil, err
+	}
+
+	go s.asyncIndex(codeRepo, index)
+	return index, nil
+}
+
+// ListIndexes 查询仓库的全部分支索引。
+func (s *Service) ListIndexes(ctx context.Context, userID uint, repoPublicID string) ([]domaincodebase.RepositoryIndex, error) {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, repoPublicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	return s.repo.ListRepositoryIndexes(ctx, codeRepo.ID)
+}
+
+// GetIndex 查询指定分支的索引状态。
+func (s *Service) GetIndex(ctx context.Context, userID uint, repoPublicID, branch string) (*domaincodebase.RepositoryIndex, error) {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, repoPublicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	idx, err := s.repo.GetRepositoryIndex(ctx, codeRepo.ID, branch)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrIndexNotFound
+		}
+		return nil, err
+	}
+	return idx, nil
+}
+
+// ─── 代码 RAG 检索 ────────────────────────────────────────────────────────────
+
+// RetrieveForQuery 对代码库执行两阶段 RAG 检索：
+//  1. 先检索 file_summary 单元，定位相关文件
+//  2. 再在命中文件内检索精确符号单元
+func (s *Service) RetrieveForQuery(ctx context.Context, input domaincodebase.RetrieveCodeInput) (domaincodebase.RetrieveCodeResult, error) {
+	cfg := s.cfg.Snapshot()
+	if !cfg.EmbeddingEnabled || cfg.EmbeddingHost == "" || cfg.RAGModel == "" {
+		return domaincodebase.RetrieveCodeResult{Status: "unavailable", Reason: "embedding_not_configured"}, nil
+	}
+	if strings.TrimSpace(input.Query) == "" {
+		return domaincodebase.RetrieveCodeResult{Status: "empty", Reason: "empty_query"}, nil
+	}
+	topK := input.TopK
+	if topK <= 0 {
+		topK = 8
+	}
+
+	// 向量化查询
+	embeddings, err := s.indexer.embedTexts(ctx, cfg, []string{input.Query})
+	if err != nil || len(embeddings) == 0 {
+		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "embedding_failed"}, err
+	}
+	queryVec := embeddings[0]
+
+	// 阶段一：file_summary 检索
+	summaryResults, err := s.repo.SearchCodeUnitsByType(ctx, input.IndexID, queryVec, domaincodebase.UnitTypeFileSummary, topK)
+	if err != nil {
+		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "search_failed"}, err
+	}
+
+	// 阶段二：在命中文件内检索符号
+	hitFilePaths := make(map[string]bool, len(summaryResults))
+	for _, r := range summaryResults {
+		if r.Similarity >= 0.35 {
+			hitFilePaths[r.FilePath] = true
+		}
+	}
+	var finalResults []domaincodebase.CodeUnitSearchResult
+	finalResults = append(finalResults, summaryResults...)
+
+	if len(hitFilePaths) > 0 {
+		symbolResults, err := s.repo.SearchCodeUnits(ctx, input.IndexID, queryVec, topK*3)
+		if err == nil {
+			for _, r := range symbolResults {
+				if r.UnitType != domaincodebase.UnitTypeFileSummary && hitFilePaths[r.FilePath] {
+					finalResults = append(finalResults, r)
+				}
+			}
+		}
+	}
+
+	if len(finalResults) == 0 {
+		return domaincodebase.RetrieveCodeResult{Status: "empty", Reason: "no_candidates"}, nil
+	}
+	// 去重（同一 ID 只保留一次）
+	seen := make(map[uint]bool, len(finalResults))
+	deduped := finalResults[:0]
+	for _, r := range finalResults {
+		if !seen[r.ID] {
+			seen[r.ID] = true
+			deduped = append(deduped, r)
+		}
+	}
+	return domaincodebase.RetrieveCodeResult{
+		Units:  deduped,
+		Status: "hit",
+		Reason: "matched",
+	}, nil
+}
+
+// ─── 后台任务 ─────────────────────────────────────────────────────────────────
+
+func (s *Service) asyncClone(repoID uint, remoteURL, publicID, sshKeyEnc string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := s.cfg.Snapshot()
+	sshKeyPEM, err := decryptSSHKey(sshKeyEnc, cfg.DataEncryptionKey)
+	if err != nil {
+		s.log.Error("decrypt ssh key for clone", zap.Error(err))
+		return
+	}
+	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusSyncing, "")
+	_, err = s.gitClient.Clone(ctx, remoteURL, publicID, sshKeyPEM)
+	if err != nil {
+		s.log.Warn("async clone failed", zap.Uint("repo_id", repoID), zap.Error(err))
+		_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusError, err.Error())
+		return
+	}
+	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusIdle, "")
+}
+
+func (s *Service) asyncSync(codeRepo *domaincodebase.CodeRepository) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := s.cfg.Snapshot()
+	sshKeyPEM, _ := decryptSSHKey(codeRepo.SSHKeyEnc, cfg.DataEncryptionKey)
+	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusSyncing, "")
+	if err := s.gitClient.Fetch(ctx, codeRepo.LocalPath, sshKeyPEM); err != nil {
+		_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusError, err.Error())
+		return
+	}
+	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusIdle, "")
+}
+
+func (s *Service) asyncIndex(codeRepo *domaincodebase.CodeRepository, index *domaincodebase.RepositoryIndex) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	cfg := s.cfg.Snapshot()
+	result, err := s.indexer.IndexBranch(ctx, cfg, codeRepo, index)
+	if err != nil {
+		s.log.Error("async index failed",
+			zap.Uint("repo_id", codeRepo.ID),
+			zap.String("branch", index.Branch),
+			zap.Error(err),
+		)
+		_ = s.repo.UpdateRepositoryIndexStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, err.Error())
+		return
+	}
+	s.log.Info("index completed",
+		zap.Uint("repo_id", codeRepo.ID),
+		zap.String("branch", index.Branch),
+		zap.Int("files", result.FileCount),
+		zap.Int("units", result.UnitCount),
+	)
+}
+
+// ─── 校验辅助 ─────────────────────────────────────────────────────────────────
+
+func validateCreateInput(input CreateInput) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return fmt.Errorf("%w: name is required", ErrInvalidInput)
+	}
+	if strings.TrimSpace(input.RemoteURL) == "" {
+		return fmt.Errorf("%w: remote_url is required", ErrInvalidInput)
+	}
+	return nil
+}
+
+// isBranchAllowed 检查分支名是否在允许列表中（精确匹配）。
+func isBranchAllowed(branch string, allowed []string) bool {
+	for _, b := range allowed {
+		if b == branch {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeBranches 去除空字符串并去重。
+func normalizeBranches(branches []string) []string {
+	seen := make(map[string]bool, len(branches))
+	result := make([]string, 0, len(branches))
+	for _, b := range branches {
+		b = strings.TrimSpace(b)
+		if b != "" && !seen[b] {
+			seen[b] = true
+			result = append(result, b)
+		}
+	}
+	return result
+}
+
+func normalizePublicID(raw string) string {
+	return strings.ReplaceAll(raw, "-", "")[:32]
+}

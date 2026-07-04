@@ -303,6 +303,8 @@ type Config struct {
 	StorageS3ForcePathStyle      bool
 	AdminUsername                string
 	AdminDisplayName             string
+	// 代码库 QA 功能
+	CodebaseReposDir             string // git 仓库克隆的根目录，默认为 StorageRootDir/repos
 	GeoIPProvider                string
 	GeoIPBaseURL                 string
 	GeoIPToken                   string

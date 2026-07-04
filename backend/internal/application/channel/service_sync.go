@@ -339,14 +339,16 @@ func (s *Service) importSingleUpstreamModel(ctx context.Context, upstreamItem *d
 	for _, protocol := range protocols {
 		createdRoute := !s.routeExists(ctx, upstreamItem.ID, platformModelName, upstreamModelName, protocol)
 		view, err := s.UpsertUpstreamModel(ctx, upstreamItem.ID, UpsertUpstreamModelInput{
-			PlatformModelName: platformModelName,
-			UpstreamModelName: upstreamModelName,
-			Protocol:          protocol,
-			KindsJSON:         kindsJSON,
-			Status:            input.Status,
-			Priority:          input.Priority,
-			Weight:            1,
-			Source:            "import",
+			PlatformModelName:  platformModelName,
+			UpstreamModelName:  upstreamModelName,
+			Protocol:           protocol,
+			KindsJSON:          kindsJSON,
+			Status:             input.Status,
+			Priority:           input.Priority,
+			Weight:             1,
+			Source:             "import",
+			ContextWindowSize:  input.ContextWindowSize,
+			SupportsMultimodal: input.SupportsMultimodal,
 		})
 		if err != nil {
 			return ImportUpstreamModelResultView{}, err

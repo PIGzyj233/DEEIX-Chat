@@ -118,6 +118,8 @@ func toUpstreamModelView(item repository.ChannelUpstreamModelListRow) UpstreamMo
 		CbDurationMin:          item.CbDurationMin,
 		CbWindowMin:            item.CbWindowMin,
 		HeadersJSON:            item.HeadersJSON,
+		ContextWindowSize:      item.ContextWindowSize,
+		SupportsMultimodal:     item.SupportsMultimodal,
 		CreatedAt:              item.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:              item.UpdatedAt.Format(time.RFC3339),
 	}

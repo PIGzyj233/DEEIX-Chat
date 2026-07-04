@@ -2,6 +2,7 @@ export const ADMIN_SECTIONS = [
   { id: "accounts", label: "Accounts", href: "/users" },
   { id: "upstreams", label: "Upstreams", href: "/upstreams" },
   { id: "models", label: "Models", href: "/models" },
+  { id: "codebase", label: "Codebase", href: "/codebase" },
   { id: "tool-settings", label: "Tools", href: "/tools" },
   { id: "billing", label: "Billing", href: "/billing" },
   { id: "announcements", label: "Announcements", href: "/announcements" },

@@ -633,16 +633,18 @@ func (r *Repo) UpsertUpstreamModel(ctx context.Context, item *domainchannel.Upst
 		Model(&model.LLMUpstreamModel{}).
 		Where("id = ?", existing.ID).
 		Updates(map[string]interface{}{
-			"binding_code":        entity.BindingCode,
-			"upstream_model_name": entity.UpstreamModelName,
-			"vendor":              entity.Vendor,
-			"icon":                entity.Icon,
-			"suggested_protocol":  entity.SuggestedProtocol,
-			"kinds_json":          entity.KindsJSON,
-			"status":              entity.Status,
-			"source":              entity.Source,
-			"last_synced_at":      entity.LastSyncedAt,
-			"raw_json":            entity.RawJSON,
+			"binding_code":         entity.BindingCode,
+			"upstream_model_name":  entity.UpstreamModelName,
+			"vendor":               entity.Vendor,
+			"icon":                 entity.Icon,
+			"suggested_protocol":   entity.SuggestedProtocol,
+			"kinds_json":           entity.KindsJSON,
+			"status":               entity.Status,
+			"source":               entity.Source,
+			"last_synced_at":       entity.LastSyncedAt,
+			"raw_json":             entity.RawJSON,
+			"context_window_size":  entity.ContextWindowSize,
+			"supports_multimodal":  entity.SupportsMultimodal,
 		}).
 		Error; err != nil {
 		return translateError(err)
@@ -1503,20 +1505,22 @@ func toPlatformModelModel(item *domainchannel.PlatformModel) model.LLMPlatformMo
 
 func toUpstreamModelDomain(item model.LLMUpstreamModel) domainchannel.UpstreamModel {
 	return domainchannel.UpstreamModel{
-		ID:                item.ID,
-		UpstreamID:        item.UpstreamID,
-		BindingCode:       item.BindingCode,
-		UpstreamModelName: item.UpstreamModelName,
-		Vendor:            item.Vendor,
-		Icon:              item.Icon,
-		SuggestedProtocol: item.SuggestedProtocol,
-		KindsJSON:         item.KindsJSON,
-		Status:            item.Status,
-		Source:            item.Source,
-		LastSyncedAt:      item.LastSyncedAt,
-		RawJSON:           item.RawJSON,
-		CreatedAt:         item.CreatedAt,
-		UpdatedAt:         item.UpdatedAt,
+		ID:                 item.ID,
+		UpstreamID:         item.UpstreamID,
+		BindingCode:        item.BindingCode,
+		UpstreamModelName:  item.UpstreamModelName,
+		Vendor:             item.Vendor,
+		Icon:               item.Icon,
+		SuggestedProtocol:  item.SuggestedProtocol,
+		KindsJSON:          item.KindsJSON,
+		Status:             item.Status,
+		Source:             item.Source,
+		LastSyncedAt:       item.LastSyncedAt,
+		RawJSON:            item.RawJSON,
+		ContextWindowSize:  item.ContextWindowSize,
+		SupportsMultimodal: item.SupportsMultimodal,
+		CreatedAt:          item.CreatedAt,
+		UpdatedAt:          item.UpdatedAt,
 	}
 }
 
@@ -1525,17 +1529,19 @@ func toUpstreamModelModel(item *domainchannel.UpstreamModel) model.LLMUpstreamMo
 		return model.LLMUpstreamModel{}
 	}
 	return model.LLMUpstreamModel{
-		UpstreamID:        item.UpstreamID,
-		BindingCode:       item.BindingCode,
-		UpstreamModelName: item.UpstreamModelName,
-		Vendor:            item.Vendor,
-		Icon:              item.Icon,
-		SuggestedProtocol: item.SuggestedProtocol,
-		KindsJSON:         item.KindsJSON,
-		Status:            item.Status,
-		Source:            item.Source,
-		LastSyncedAt:      item.LastSyncedAt,
-		RawJSON:           item.RawJSON,
+		UpstreamID:         item.UpstreamID,
+		BindingCode:        item.BindingCode,
+		UpstreamModelName:  item.UpstreamModelName,
+		Vendor:             item.Vendor,
+		Icon:               item.Icon,
+		SuggestedProtocol:  item.SuggestedProtocol,
+		KindsJSON:          item.KindsJSON,
+		Status:             item.Status,
+		Source:             item.Source,
+		LastSyncedAt:       item.LastSyncedAt,
+		RawJSON:            item.RawJSON,
+		ContextWindowSize:  item.ContextWindowSize,
+		SupportsMultimodal: item.SupportsMultimodal,
 	}
 }
 

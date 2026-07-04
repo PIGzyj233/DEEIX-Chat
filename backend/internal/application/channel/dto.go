@@ -182,6 +182,8 @@ type UpstreamModelView struct {
 	HeadersJSON            string
 	CircuitOpen            bool
 	CircuitUntil           string
+	ContextWindowSize      int
+	SupportsMultimodal     bool
 	CreatedAt              string
 	UpdatedAt              string
 }

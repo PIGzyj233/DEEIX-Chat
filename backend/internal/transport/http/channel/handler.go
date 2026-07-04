@@ -451,6 +451,8 @@ func (h *Handler) UpsertUpstreamModel(c *gin.Context) {
 		CbDurationMin:      req.CbDurationMin,
 		CbWindowMin:        req.CbWindowMin,
 		HeadersJSON:        req.HeadersJSON,
+		ContextWindowSize:  req.ContextWindowSize,
+		SupportsMultimodal: req.SupportsMultimodal,
 	})
 	if err != nil {
 		switch {
@@ -852,13 +854,15 @@ func (h *Handler) ImportUpstreamModels(c *gin.Context) {
 	items := make([]appchannel.ImportUpstreamModelItemInput, 0, len(req.Items))
 	for _, item := range req.Items {
 		items = append(items, appchannel.ImportUpstreamModelItemInput{
-			PlatformModelName: item.PlatformModelName,
-			UpstreamModelName: item.UpstreamModelName,
-			Protocol:          item.Protocol,
-			Protocols:         item.Protocols,
-			KindsJSON:         item.KindsJSON,
-			Status:            item.Status,
-			Priority:          item.Priority,
+			PlatformModelName:  item.PlatformModelName,
+			UpstreamModelName:  item.UpstreamModelName,
+			Protocol:           item.Protocol,
+			Protocols:          item.Protocols,
+			KindsJSON:          item.KindsJSON,
+			Status:             item.Status,
+			Priority:           item.Priority,
+			ContextWindowSize:  item.ContextWindowSize,
+			SupportsMultimodal: item.SupportsMultimodal,
 		})
 	}
 

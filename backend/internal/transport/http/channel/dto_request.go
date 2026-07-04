@@ -86,19 +86,21 @@ type ReorderModelsRequest struct {
 
 // UpsertUpstreamModelRequest 上游模型路由绑定请求。
 type UpsertUpstreamModelRequest struct {
-	RouteID            uint   `json:"routeID"`
-	PlatformModelName  string `json:"platformModelName" binding:"required,min=2,max=128"`
-	UpstreamModelName  string `json:"upstreamModelName" binding:"required,min=1,max=128"`
-	Protocol           string `json:"protocol" binding:"omitempty,max=64"`
-	KindsJSON          string `json:"kindsJSON" binding:"omitempty,max=1000"`
-	Status             string `json:"status" binding:"omitempty,oneof=active inactive"`
-	Priority           int    `json:"priority"`
-	Weight             int    `json:"weight"`
-	Source             string `json:"source" binding:"omitempty,max=64"`
-	CbFailureThreshold int    `json:"cbFailureThreshold"`
-	CbDurationMin      int    `json:"cbDurationMin"`
-	CbWindowMin        int    `json:"cbWindowMin"`
-	HeadersJSON        string `json:"headersJSON" binding:"max=10000"`
+	RouteID             uint   `json:"routeID"`
+	PlatformModelName   string `json:"platformModelName" binding:"required,min=2,max=128"`
+	UpstreamModelName   string `json:"upstreamModelName" binding:"required,min=1,max=128"`
+	Protocol            string `json:"protocol" binding:"omitempty,max=64"`
+	KindsJSON           string `json:"kindsJSON" binding:"omitempty,max=1000"`
+	Status              string `json:"status" binding:"omitempty,oneof=active inactive"`
+	Priority            int    `json:"priority"`
+	Weight              int    `json:"weight"`
+	Source              string `json:"source" binding:"omitempty,max=64"`
+	CbFailureThreshold  int    `json:"cbFailureThreshold"`
+	CbDurationMin       int    `json:"cbDurationMin"`
+	CbWindowMin         int    `json:"cbWindowMin"`
+	HeadersJSON         string `json:"headersJSON" binding:"max=10000"`
+	ContextWindowSize   int    `json:"contextWindowSize" binding:"gte=0"`
+	SupportsMultimodal  bool   `json:"supportsMultimodal"`
 }
 
 // UpdateModelUpstreamSourceRequest 更新模型上游来源请求。
@@ -134,13 +136,15 @@ type ImportUpstreamModelsRequest struct {
 
 // ImportUpstreamModelItemRequest 单个导入项请求。
 type ImportUpstreamModelItemRequest struct {
-	PlatformModelName string   `json:"platformModelName" binding:"required,min=2,max=128"`
-	UpstreamModelName string   `json:"upstreamModelName" binding:"required,min=1,max=128"`
-	Protocol          string   `json:"protocol" binding:"omitempty,max=64"`
-	Protocols         []string `json:"protocols" binding:"omitempty,dive,max=64"`
-	KindsJSON         string   `json:"kindsJSON" binding:"omitempty,max=1000"`
-	Status            string   `json:"status" binding:"omitempty,oneof=active inactive"`
-	Priority          int      `json:"priority"`
+	PlatformModelName  string   `json:"platformModelName" binding:"required,min=2,max=128"`
+	UpstreamModelName  string   `json:"upstreamModelName" binding:"required,min=1,max=128"`
+	Protocol           string   `json:"protocol" binding:"omitempty,max=64"`
+	Protocols          []string `json:"protocols" binding:"omitempty,dive,max=64"`
+	KindsJSON          string   `json:"kindsJSON" binding:"omitempty,max=1000"`
+	Status             string   `json:"status" binding:"omitempty,oneof=active inactive"`
+	Priority           int      `json:"priority"`
+	ContextWindowSize  int      `json:"contextWindowSize" binding:"gte=0"`
+	SupportsMultimodal bool     `json:"supportsMultimodal"`
 }
 
 // ModelProbeRequest 后台模型连通性测试请求。

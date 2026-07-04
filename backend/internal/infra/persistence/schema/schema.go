@@ -55,6 +55,9 @@ func Models() []interface{} {
 		&model.UserSetting{},
 		&model.FileChunk{},
 		&model.MessageChunk{},
+		&model.CodeRepository{},
+		&model.RepositoryIndex{},
+		&model.CodeUnit{},
 	}
 }
 

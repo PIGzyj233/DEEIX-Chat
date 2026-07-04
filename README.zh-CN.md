@@ -296,12 +296,12 @@ docker compose exec app ls -l /app/config.yaml
 docker compose logs app
 ```
 
-如果数据库中还不存在超级管理员，后端会在首次启动时自动创建初始管理员，并且只在创建当次输出一次初始密码。
+如果数据库中还不存在超级管理员，后端会在首次启动时自动创建初始管理员，并在账号创建完成后立即输出一次初始密码。该密码是运行时数据库初始化结果，不会在镜像构建阶段生成。
 
 | 项目 | 说明 |
 | --- | --- |
 | 初始用户名 | `admin` |
-| 初始密码 | 查看后端启动日志，搜索 `bootstrap superadmin created`，读取其中的 `password` 字段。 |
+| 初始密码 | 执行 `docker compose logs app | grep "bootstrap superadmin created"`，或查看后端启动日志并读取其中的 `password` 字段。 |
 | 首次登录 | 系统会要求修改用户名和密码。 |
 | 后续变更 | 通过账户流程或后台管理完成；不会通过 `config.yaml` 修改。 |
 

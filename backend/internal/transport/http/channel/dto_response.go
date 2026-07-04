@@ -164,6 +164,8 @@ type UpstreamModelResponse struct {
 	HeadersJSON            string `json:"headersJSON"`
 	CircuitOpen            bool   `json:"circuitOpen"`
 	CircuitUntil           string `json:"circuitUntil"`
+	ContextWindowSize      int    `json:"contextWindowSize"`
+	SupportsMultimodal     bool   `json:"supportsMultimodal"`
 	CreatedAt              string `json:"createdAt"`
 	UpdatedAt              string `json:"updatedAt"`
 }
@@ -196,6 +198,8 @@ func toUpstreamModelResponse(v appchannel.UpstreamModelView) UpstreamModelRespon
 		HeadersJSON:            security.RedactHeadersJSON(v.HeadersJSON),
 		CircuitOpen:            v.CircuitOpen,
 		CircuitUntil:           v.CircuitUntil,
+		ContextWindowSize:      v.ContextWindowSize,
+		SupportsMultimodal:     v.SupportsMultimodal,
 		CreatedAt:              v.CreatedAt,
 		UpdatedAt:              v.UpdatedAt,
 	}

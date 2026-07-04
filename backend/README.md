@@ -99,7 +99,7 @@ observability:
 
 `config.yaml` 是静态基础设施配置入口，环境变量优先级高于 YAML。未显式配置 `enabled` 时，`endpoint` 非空会自动启用 Trace；显式配置 `enabled: true` 时，`endpoint` 必填。运行时业务设置由数据库 settings 覆盖，不把 OpenTelemetry collector、header/token 等部署层配置放入后台管理。
 
-初始化超级管理员用户名为 `admin`。当数据库中没有超级管理员时，后端会生成随机密码并只在首次创建账号的启动日志中输出一次，日志关键字为 `bootstrap superadmin created`。首次登录会强制修改用户名和密码；后续账号变更不通过 `config.yaml`。
+初始化超级管理员用户名为 `admin`。当数据库中没有超级管理员时，后端会生成随机密码，并在创建账号后立即输出一次启动日志，日志关键字为 `bootstrap superadmin created`。Docker 部署可用 `docker compose logs app | grep "bootstrap superadmin created"` 查看；该密码属于运行时数据库初始化结果，不会在镜像构建阶段生成。首次登录会强制修改用户名和密码；后续账号变更不通过 `config.yaml`。
 
 `APP_ENV` 未配置时默认 `prod`。`dev`/`development` 只用于本地开发；公网生产部署应保持 `APP_ENV=prod` 或 `APP_ENV=production` 并使用生产密钥。
 

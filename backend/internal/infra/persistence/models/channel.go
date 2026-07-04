@@ -64,10 +64,12 @@ type LLMUpstreamModel struct {
 	Icon              string     `gorm:"size:64;not null;default:'';comment:上游真实模型图标标识"`
 	SuggestedProtocol string     `gorm:"size:64;not null;default:'';index:idx_llm_upstream_models_suggested_protocol;comment:同步推断协议"`
 	KindsJSON         string     `gorm:"type:text;not null;default:'[\"chat\"]';comment:模型类型JSON数组"`
-	Status            string     `gorm:"size:32;not null;default:'active';index:idx_llm_upstream_models_status;comment:上游模型状态"`
-	Source            string     `gorm:"size:16;not null;default:'sync';index:idx_llm_upstream_models_source;comment:来源"`
-	LastSyncedAt      *time.Time `gorm:"comment:最近同步时间"`
-	RawJSON           string     `gorm:"type:text;not null;default:'{}';comment:上游原始模型元数据"`
+	Status              string     `gorm:"size:32;not null;default:'active';index:idx_llm_upstream_models_status;comment:上游模型状态"`
+	Source              string     `gorm:"size:16;not null;default:'sync';index:idx_llm_upstream_models_source;comment:来源"`
+	LastSyncedAt        *time.Time `gorm:"comment:最近同步时间"`
+	RawJSON             string     `gorm:"type:text;not null;default:'{}';comment:上游原始模型元数据"`
+	ContextWindowSize   int        `gorm:"not null;default:0;comment:模型上下文窗口大小（token数），0表示未知"`
+	SupportsMultimodal  bool       `gorm:"not null;default:false;comment:是否支持多模态（图片/文件等）输入"`
 }
 
 func (LLMUpstreamModel) TableName() string {

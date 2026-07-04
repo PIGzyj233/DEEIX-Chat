@@ -76,19 +76,21 @@ type UpdateModelInput struct {
 
 // UpsertUpstreamModelInput 定义上游真实模型与平台路由保存入参。
 type UpsertUpstreamModelInput struct {
-	RouteID            uint
-	PlatformModelName  string
-	UpstreamModelName  string
-	Protocol           string
-	KindsJSON          string
-	Status             string
-	Priority           int
-	Weight             int
-	Source             string
-	CbFailureThreshold int
-	CbDurationMin      int
-	CbWindowMin        int
-	HeadersJSON        string
+	RouteID             uint
+	PlatformModelName   string
+	UpstreamModelName   string
+	Protocol            string
+	KindsJSON           string
+	Status              string
+	Priority            int
+	Weight              int
+	Source              string
+	CbFailureThreshold  int
+	CbDurationMin       int
+	CbWindowMin         int
+	HeadersJSON         string
+	ContextWindowSize   int
+	SupportsMultimodal  bool
 }
 
 // UpdateModelUpstreamSourceInput 定义更新模型来源入参。
@@ -122,13 +124,15 @@ type ImportUpstreamModelsInput struct {
 
 // ImportUpstreamModelItemInput 定义单个导入项入参。
 type ImportUpstreamModelItemInput struct {
-	PlatformModelName string
-	UpstreamModelName string
-	Protocol          string
-	Protocols         []string
-	KindsJSON         string
-	Status            string
-	Priority          int
+	PlatformModelName  string
+	UpstreamModelName  string
+	Protocol           string
+	Protocols          []string
+	KindsJSON          string
+	Status             string
+	Priority           int
+	ContextWindowSize  int
+	SupportsMultimodal bool
 }
 
 // ModelProbeInput 定义后台模型连通性测试入参。

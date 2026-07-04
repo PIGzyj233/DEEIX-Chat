@@ -1,0 +1,133 @@
+{
+  "title": "Codebase",
+  "pageTitle": "Codebase management",
+  "fields": {
+    "name": "Name",
+    "description": "Description",
+    "remoteURL": "Remote URL",
+    "defaultBranch": "Default branch",
+    "sshKey": "SSH private key",
+    "syncStatus": "Sync status",
+    "branch": "Branch",
+    "status": "Index status",
+    "allowedBranches": "Allowed branches"
+  },
+  "syncStatus": {
+    "idle": "Idle",
+    "syncing": "Syncing",
+    "error": "Error"
+  },
+  "indexStatus": {
+    "pending": "Pending",
+    "walking": "Walking files",
+    "summarizing": "Summarizing",
+    "embedding": "Embedding",
+    "ready": "Ready",
+    "failed": "Failed"
+  },
+  "unitType": {
+    "file_summary": "File",
+    "function": "Function",
+    "class": "Class",
+    "module": "Module"
+  },
+  "table": {
+    "searchPlaceholder": "Search name or URL",
+    "empty": "No repositories",
+    "id": "ID",
+    "name": "Name",
+    "url": "URL",
+    "branch": "Default branch",
+    "syncStatus": "Sync",
+    "updatedAt": "Updated at",
+    "actions": "Actions",
+    "selectAll": "Select all",
+    "selectRow": "Select {name}",
+    "neverSynced": "Never synced",
+    "lastSynced": "Synced {time}"
+  },
+  "actions": {
+    "create": "Add repository",
+    "edit": "Edit",
+    "sync": "Sync",
+    "syncing": "Syncing…",
+    "indexes": "Indexes",
+    "search": "Search code",
+    "delete": "Delete",
+    "triggerIndex": "Index branch",
+    "indexing": "Indexing…",
+    "runSearch": "Search",
+    "searching": "Searching…"
+  },
+  "sort": {
+    "idDesc": "Newest first",
+    "idAsc": "Oldest first",
+    "nameAsc": "Name A-Z",
+    "updatedDesc": "Recently updated"
+  },
+  "toast": {
+    "loadFailed": "Failed to load repositories",
+    "created": "Repository added",
+    "createFailed": "Could not add repository",
+    "updated": "Repository updated",
+    "updateFailed": "Could not update repository",
+    "deleted": "Repository deleted",
+    "deleteFailed": "Could not delete repository",
+    "syncStarted": "Sync started",
+    "syncFailed": "Could not start sync",
+    "indexTriggered": "Indexing started",
+    "indexFailed": "Could not start indexing",
+    "indexesLoadFailed": "Failed to load indexes",
+    "searchFailed": "Search failed"
+  },
+  "deleteDialog": {
+    "title": "Delete repository",
+    "description": "Delete repository \"{name}\"? This removes the repository record, all indexes, and all code units. The action cannot be undone.",
+    "deleting": "Deleting…"
+  },
+  "sheet": {
+    "createTitle": "Add repository",
+    "editTitle": "Edit repository",
+    "namePlaceholder": "My service repo",
+    "descriptionPlaceholder": "Optional description",
+    "remoteURLPlaceholder": "https://github.com/org/repo.git",
+    "sshKeyPlaceholder": "Paste your SSH private key here (PEM format). Required for SSH remote URLs.",
+    "defaultBranchPlaceholder": "main",
+    "sshKeyHint": "The key is stored encrypted (AES-256-GCM). Leave empty to keep the existing key when editing.",
+    "creating": "Adding…",
+    "saving": "Saving…",
+    "allowedBranchesHint": "Only these branches can be indexed. Leave empty to allow all branches.",
+    "allowedBranchesPlaceholder": "Type a branch name and press Enter",
+    "allowedBranchesEmpty": "No restrictions — all branches are allowed"
+  },
+  "indexesDialog": {
+    "title": "Indexes — {name}",
+    "empty": "No indexes yet. Trigger one below.",
+    "branch": "Branch",
+    "status": "Status",
+    "commit": "Commit",
+    "files": "Files",
+    "units": "Units",
+    "startedAt": "Started",
+    "completedAt": "Completed",
+    "triggerTitle": "Trigger new index",
+    "branchPlaceholder": "main",
+    "selectBranchPlaceholder": "Select a branch",
+    "noIndexes": "No indexes",
+    "allowedBranchesInfo": "Only these branches may be indexed",
+    "noBranchRestriction": "No branch restriction — any branch may be indexed"
+  },
+  "searchDialog": {
+    "title": "Search — {name}",
+    "queryPlaceholder": "Describe what you are looking for…",
+    "branchLabel": "Branch (optional)",
+    "branchPlaceholder": "main",
+    "topKLabel": "Max results",
+    "noResults": "No results",
+    "notIndexed": "This repository has no ready index. Trigger an index first.",
+    "score": "Score",
+    "lines": "Lines {start}–{end}",
+    "copyContent": "Copy",
+    "copied": "Copied"
+  }
+}

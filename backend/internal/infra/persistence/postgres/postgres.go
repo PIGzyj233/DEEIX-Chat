@@ -481,6 +481,16 @@ func applyVectorBaseline(db *gorm.DB, required bool) error {
 				ON "user_memories" USING ivfflat (embedding vector_cosine_ops)
 				WITH (lists = 50)`,
 		},
+		{
+			name: "add code_units embedding column",
+			sql:  `ALTER TABLE "code_units" ADD COLUMN IF NOT EXISTS embedding vector(1536)`,
+		},
+		{
+			name: "index code_units embedding",
+			sql: `CREATE INDEX IF NOT EXISTS idx_code_units_embedding
+				ON "code_units" USING ivfflat (embedding vector_cosine_ops)
+				WITH (lists = 100)`,
+		},
 	}
 
 	for _, statement := range statements {

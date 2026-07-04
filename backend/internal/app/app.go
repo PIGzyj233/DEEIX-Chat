@@ -15,6 +15,7 @@ import (
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/auth"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/billing"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
+	appcodebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/codebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/compact"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/conversation"
 	appembedding "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/embedding"
@@ -43,6 +44,7 @@ import (
 	auditrepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/audit"
 	billingrepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/billing"
 	channelrepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/channel"
+	codebaserepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/codebase"
 	conversationrepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/conversation"
 	logcleanuprepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/logcleanup"
 	mcprepo "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/postgres/mcp"
@@ -60,6 +62,7 @@ import (
 	authhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/auth"
 	billinghttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/billing"
 	channelhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/channel"
+	codebasehttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/codebase"
 	conversationhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/conversation"
 	mcphttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/mcp"
 	memoryhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/memory"
@@ -192,6 +195,12 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if bootstrapSuperAdmin != nil {
+		log.Info("bootstrap superadmin created",
+			zap.String("username", bootstrapSuperAdmin.Username),
+			zap.String("password", bootstrapSuperAdmin.Password),
+		)
+	}
 	authHandler := authhttp.NewHandler(authService)
 	authModule := authhttp.NewModule(authHandler)
 	memoryRepo := memoryrepo.NewRepo(db)
@@ -290,12 +299,18 @@ func NewApp() (*App, error) {
 	skillHandler := skillhttp.NewHandler(skillService)
 	skillModule := skillhttp.NewModule(skillHandler)
 
+	codebaseRepo := codebaserepo.NewRepo(db)
+	codebaseService := appcodebase.NewServiceWithRuntime(runtimeCfg, codebaseRepo, embedClient, log)
+	codebaseHandler := codebasehttp.NewHandler(codebaseService)
+	codebaseModule := codebasehttp.NewModule(codebaseHandler)
+
 	hc := newHealthChecker(db, cfg.CacheDriver, redisClient)
 	rateLimiter := buildRateLimiter(cfg, redisClient, memoryCache)
 	engine, err := platformhttp.NewEngine(runtimeCfg, log, platformhttp.Modules{
 		Auth:         authModule,
 		AuthService:  authService,
 		Channel:      channelModule,
+		Codebase:     codebaseModule,
 		Conversation: conversationModule,
 		MCP:          mcpModule,
 		Memory:       memoryModule,
@@ -307,15 +322,6 @@ func NewApp() (*App, error) {
 		Settings:     settingsModule,
 		UserSettings: userSettingsModule,
 		User:         userModule,
-		StartupLog: func(log *zap.Logger) {
-			if log == nil || bootstrapSuperAdmin == nil {
-				return
-			}
-			log.Info("bootstrap superadmin created",
-				zap.String("username", bootstrapSuperAdmin.Username),
-				zap.String("password", bootstrapSuperAdmin.Password),
-			)
-		},
 	}, hc, rateLimiter)
 	if err != nil {
 		return nil, err

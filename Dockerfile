@@ -69,6 +69,12 @@ FROM debian:bookworm-slim AS runtime
 
 WORKDIR /app
 
+# git + openssh-client are required by the codebase feature, which shells out to
+# `git clone/fetch` over SSH (GIT_SSH_COMMAND=ssh -i <key>).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git openssh-client \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY --from=runtime-deps /etc/ssl/certs /etc/ssl/certs
 COPY --from=runtime-deps /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=runtime-deps /etc/localtime /etc/localtime

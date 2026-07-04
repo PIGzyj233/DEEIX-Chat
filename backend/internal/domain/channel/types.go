@@ -86,20 +86,22 @@ type PlatformModel struct {
 
 // UpstreamModel 表示上游真实模型清单。
 type UpstreamModel struct {
-	ID                uint
-	UpstreamID        uint
-	BindingCode       string
-	UpstreamModelName string
-	Vendor            string
-	Icon              string
-	SuggestedProtocol string
-	KindsJSON         string
-	Status            string
-	Source            string
-	LastSyncedAt      *time.Time
-	RawJSON           string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID                 uint
+	UpstreamID         uint
+	BindingCode        string
+	UpstreamModelName  string
+	Vendor             string
+	Icon               string
+	SuggestedProtocol  string
+	KindsJSON          string
+	Status             string
+	Source             string
+	LastSyncedAt       *time.Time
+	RawJSON            string
+	ContextWindowSize  int
+	SupportsMultimodal bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // PlatformModelRoute 表示平台模型到上游真实模型的路由绑定。

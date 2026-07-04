@@ -296,12 +296,12 @@ docker compose exec app ls -l /app/config.yaml
 docker compose logs app
 ```
 
-If the database does not contain a superadmin account, the backend creates the initial administrator on first startup and prints the initial password only once.
+If the database does not contain a superadmin account, the backend creates the initial administrator on first startup and prints the initial password immediately after account creation. The password is a runtime database bootstrap result, so it is not generated during image build.
 
 | Item | Description |
 | --- | --- |
 | Initial username | `admin` |
-| Initial password | Inspect backend startup logs, search for `bootstrap superadmin created`, and read the `password` field. |
+| Initial password | Run `docker compose logs app | grep "bootstrap superadmin created"` or inspect backend startup logs, then read the `password` field. |
 | First login | The system requires changing the username and password. |
 | Later changes | Use the account flow or admin console; credentials are not managed through `config.yaml`. |
 

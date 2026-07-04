@@ -115,6 +115,8 @@ export type AdminLLMUpstreamModelDTO = {
   headersJSON: string;
   circuitOpen: boolean;
   circuitUntil: string;
+  contextWindowSize: number;
+  supportsMultimodal: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -316,6 +318,8 @@ export type UpsertAdminLLMUpstreamModelRequest = {
   cbDurationMin?: number;
   cbWindowMin?: number;
   headersJSON?: string;
+  contextWindowSize?: number;
+  supportsMultimodal?: boolean;
 };
 
 export type UpdateAdminLLMModelUpstreamSourceRequest = {
@@ -349,6 +353,8 @@ export type ImportAdminLLMUpstreamModelsRequest = {
     kindsJSON?: string;
     status?: AdminLLMStatus;
     priority?: number;
+    contextWindowSize?: number;
+    supportsMultimodal?: boolean;
   }>;
 };
 

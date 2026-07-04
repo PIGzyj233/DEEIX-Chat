@@ -19,6 +19,7 @@ import (
 	authhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/auth"
 	billinghttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/billing"
 	channelhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/channel"
+	codebasehttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/codebase"
 	conversationhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/conversation"
 	mcphttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/mcp"
 	memoryhttp "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/memory"
@@ -53,6 +54,7 @@ type Modules struct {
 	Auth         *authhttp.Module
 	AuthService  middleware.SessionValidator
 	Channel      *channelhttp.Module
+	Codebase     *codebasehttp.Module
 	Conversation *conversationhttp.Module
 	MCP          *mcphttp.Module
 	Memory       *memoryhttp.Module
@@ -64,7 +66,6 @@ type Modules struct {
 	Settings     *settingshttp.Module
 	User         *userhttp.Module
 	UserSettings *usersettingshttp.Module
-	StartupLog   func(*zap.Logger)
 }
 
 // NewEngine 创建并注册 API 路由。
@@ -142,6 +143,9 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 	if modules.Conversation != nil {
 		modules.Conversation.RegisterRoutes(authRequired)
 	}
+	if modules.Codebase != nil {
+		modules.Codebase.RegisterRoutes(authRequired)
+	}
 	if modules.Channel != nil {
 		modules.Channel.RegisterRoutes(authRequired)
 	}
@@ -204,9 +208,6 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 		}
 	}
 
-	if modules.StartupLog != nil {
-		modules.StartupLog(log)
-	}
 	registerFrontendStatic(engine, snapshot.FrontendDistDir, log)
 
 	return engine, nil

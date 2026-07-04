@@ -15,6 +15,7 @@ const (
 	FileChunkVectorTable    = "file_chunk_vectors"
 	MessageChunkVectorTable = "chat_message_chunk_vectors"
 	UserMemoryVectorTable   = "user_memory_vectors"
+	CodeUnitVectorTable     = "code_unit_vectors"
 )
 
 var registerOnce sync.Once
@@ -54,6 +55,12 @@ func Migrate(db *gorm.DB) error {
 			user_id INTEGER PARTITION KEY,
 			embedding FLOAT[%d] distance_metric=cosine
 		)`, UserMemoryVectorTable, EmbeddingDimensions),
+		fmt.Sprintf(`CREATE VIRTUAL TABLE IF NOT EXISTS %s USING vec0(
+			unit_id INTEGER PRIMARY KEY,
+			index_id INTEGER PARTITION KEY,
+			repo_id INTEGER,
+			embedding FLOAT[%d] distance_metric=cosine
+		)`, CodeUnitVectorTable, EmbeddingDimensions),
 	}
 	for _, statement := range statements {
 		if err := db.Exec(statement).Error; err != nil {
@@ -72,7 +79,7 @@ func Available(ctx context.Context, db *gorm.DB) (bool, error) {
 	if err := db.WithContext(ctx).Raw(`SELECT vec_version()`).Scan(&version).Error; err != nil {
 		return false, nil
 	}
-	for _, table := range []string{FileChunkVectorTable, MessageChunkVectorTable, UserMemoryVectorTable} {
+	for _, table := range []string{FileChunkVectorTable, MessageChunkVectorTable, UserMemoryVectorTable, CodeUnitVectorTable} {
 		if !db.WithContext(ctx).Migrator().HasTable(table) {
 			return false, nil
 		}

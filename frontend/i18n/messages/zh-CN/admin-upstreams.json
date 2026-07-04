@@ -153,7 +153,16 @@
     "circuitWindow": "熔断滑动窗口（分钟）",
     "headers": "请求头",
     "creating": "创建中…",
-    "saving": "保存中…"
+    "saving": "保存中…",
+    "quickModel": "注册模型（可选）",
+    "quickModelDescription": "创建上游后立即注册一个模型。之后也可以在「管理模型」中随时添加或修改。",
+    "quickModelID": "模型 ID",
+    "quickModelIDPlaceholder": "例如：claude-opus-4-5",
+    "quickModelProtocol": "协议",
+    "quickModelContextWindowSize": "上下文窗口大小（token 数）",
+    "quickModelContextWindowSizePlaceholder": "例如：200000",
+    "quickModelSupportsMultimodal": "支持多模态输入",
+    "quickModelSupportsMultimodalDescription": "若该模型支持图片或文件等输入，请开启此选项。"
   },
   "modelsDialog": {
     "selectKind": "选择类别",

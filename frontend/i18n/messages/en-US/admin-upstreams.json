@@ -153,7 +153,16 @@
     "circuitWindow": "Circuit rolling window (minutes)",
     "headers": "Request headers",
     "creating": "Creating...",
-    "saving": "Saving..."
+    "saving": "Saving...",
+    "quickModel": "Register a model (optional)",
+    "quickModelDescription": "Quickly register one model on this upstream right after creation. You can always add or change models later in Manage models.",
+    "quickModelID": "Model ID",
+    "quickModelIDPlaceholder": "e.g. claude-opus-4-5",
+    "quickModelProtocol": "Protocol",
+    "quickModelContextWindowSize": "Context window size (tokens)",
+    "quickModelContextWindowSizePlaceholder": "e.g. 200000",
+    "quickModelSupportsMultimodal": "Supports multimodal input",
+    "quickModelSupportsMultimodalDescription": "Enable if this model accepts image or file inputs."
   },
   "modelsDialog": {
     "selectKind": "Select kind",

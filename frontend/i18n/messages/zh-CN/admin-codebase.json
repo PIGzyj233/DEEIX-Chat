@@ -1,0 +1,133 @@
+{
+  "title": "代码库",
+  "pageTitle": "代码库管理",
+  "fields": {
+    "name": "名称",
+    "description": "描述",
+    "remoteURL": "远程地址",
+    "defaultBranch": "默认分支",
+    "sshKey": "SSH 私钥",
+    "syncStatus": "同步状态",
+    "branch": "分支",
+    "status": "索引状态",
+    "allowedBranches": "允许索引的分支"
+  },
+  "syncStatus": {
+    "idle": "空闲",
+    "syncing": "同步中",
+    "error": "错误"
+  },
+  "indexStatus": {
+    "pending": "等待中",
+    "walking": "遍历文件",
+    "summarizing": "摘要生成",
+    "embedding": "向量嵌入",
+    "ready": "就绪",
+    "failed": "失败"
+  },
+  "unitType": {
+    "file_summary": "文件",
+    "function": "函数",
+    "class": "类",
+    "module": "模块"
+  },
+  "table": {
+    "searchPlaceholder": "搜索名称或地址",
+    "empty": "暂无代码库",
+    "id": "ID",
+    "name": "名称",
+    "url": "地址",
+    "branch": "默认分支",
+    "syncStatus": "同步",
+    "updatedAt": "更新时间",
+    "actions": "操作",
+    "selectAll": "全选",
+    "selectRow": "选择 {name}",
+    "neverSynced": "从未同步",
+    "lastSynced": "已同步 {time}"
+  },
+  "actions": {
+    "create": "添加仓库",
+    "edit": "编辑",
+    "sync": "同步",
+    "syncing": "同步中…",
+    "indexes": "索引",
+    "search": "搜索代码",
+    "delete": "删除",
+    "triggerIndex": "索引分支",
+    "indexing": "索引中…",
+    "runSearch": "搜索",
+    "searching": "搜索中…"
+  },
+  "sort": {
+    "idDesc": "最新优先",
+    "idAsc": "最旧优先",
+    "nameAsc": "名称 A-Z",
+    "updatedDesc": "最近更新"
+  },
+  "toast": {
+    "loadFailed": "加载仓库列表失败",
+    "created": "仓库已添加",
+    "createFailed": "无法添加仓库",
+    "updated": "仓库已更新",
+    "updateFailed": "无法更新仓库",
+    "deleted": "仓库已删除",
+    "deleteFailed": "无法删除仓库",
+    "syncStarted": "同步已启动",
+    "syncFailed": "无法启动同步",
+    "indexTriggered": "索引已启动",
+    "indexFailed": "无法启动索引",
+    "indexesLoadFailed": "加载索引列表失败",
+    "searchFailed": "搜索失败"
+  },
+  "deleteDialog": {
+    "title": "删除仓库",
+    "description": "删除仓库「{name}」？此操作将删除仓库记录、所有索引及代码单元，且不可撤销。",
+    "deleting": "删除中…"
+  },
+  "sheet": {
+    "createTitle": "添加仓库",
+    "editTitle": "编辑仓库",
+    "namePlaceholder": "我的服务仓库",
+    "descriptionPlaceholder": "可选描述",
+    "remoteURLPlaceholder": "https://github.com/org/repo.git",
+    "sshKeyPlaceholder": "粘贴 SSH 私钥（PEM 格式）。SSH 远程地址时必填。",
+    "defaultBranchPlaceholder": "main",
+    "sshKeyHint": "私钥经 AES-256-GCM 加密存储。编辑时留空则保留现有密钥。",
+    "creating": "添加中…",
+    "saving": "保存中…",
+    "allowedBranchesHint": "只有列表中的分支才能被索引。留空则允许所有分支。",
+    "allowedBranchesPlaceholder": "输入分支名后按 Enter 添加",
+    "allowedBranchesEmpty": "无限制 — 允许所有分支"
+  },
+  "indexesDialog": {
+    "title": "索引 — {name}",
+    "empty": "暂无索引，请在下方触发。",
+    "branch": "分支",
+    "status": "状态",
+    "commit": "提交",
+    "files": "文件数",
+    "units": "代码单元",
+    "startedAt": "开始时间",
+    "completedAt": "完成时间",
+    "triggerTitle": "触发新索引",
+    "branchPlaceholder": "main",
+    "selectBranchPlaceholder": "选择分支",
+    "noIndexes": "暂无索引",
+    "allowedBranchesInfo": "只有以下分支可被索引",
+    "noBranchRestriction": "无分支限制 — 允许索引任意分支"
+  },
+  "searchDialog": {
+    "title": "搜索 — {name}",
+    "queryPlaceholder": "描述你想找的内容…",
+    "branchLabel": "分支（可选）",
+    "branchPlaceholder": "main",
+    "topKLabel": "最大结果数",
+    "noResults": "无结果",
+    "notIndexed": "该仓库尚无就绪索引，请先触发索引。",
+    "score": "相似度",
+    "lines": "第 {start}–{end} 行",
+    "copyContent": "复制",
+    "copied": "已复制"
+  }
+}
