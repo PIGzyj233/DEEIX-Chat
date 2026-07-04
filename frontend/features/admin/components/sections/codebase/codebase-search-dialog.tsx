@@ -9,6 +9,7 @@ import { searchCodeRepository } from "@/features/admin/api";
 import type {
   CodeRepositoryView,
   CodeUnitView,
+  WikiPageView,
 } from "@/features/admin/api/codebase.types";
 import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
 import { Badge } from "@/components/ui/badge";
@@ -106,6 +107,35 @@ function CodeUnitCard({ unit }: { unit: CodeUnitView }) {
   );
 }
 
+function WikiResultCard({ page }: { page: WikiPageView }) {
+  const scorePercent = page.score > 0 ? Math.round(page.score * 100) : null;
+  return (
+    <div className="rounded-md border p-3 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-1.5">
+            <span className="font-medium">{page.title || page.pageKey}</span>
+            <Badge variant="outline" className="text-[10px] px-1 py-0">
+              {page.kind}
+            </Badge>
+          </div>
+          <div className="truncate font-mono text-xs text-muted-foreground">
+            {page.path || page.pageKey}
+          </div>
+        </div>
+        {scorePercent !== null ? (
+          <span className="text-xs text-muted-foreground">{scorePercent}%</span>
+        ) : null}
+      </div>
+      {page.markdown ? (
+        <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-muted-foreground">
+          {page.markdown.replace(/[#*_`>-]/g, " ").trim()}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 type CodebaseSearchDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -124,6 +154,9 @@ export function CodebaseSearchDialog({
   const [branch, setBranch] = useState("");
   const [topK, setTopK] = useState("8");
   const [results, setResults] = useState<CodeUnitView[]>([]);
+  const [wikiResults, setWikiResults] = useState<WikiPageView[]>([]);
+  const [mode, setMode] = useState("");
+  const [reason, setReason] = useState("");
   const [searched, setSearched] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -132,6 +165,9 @@ export function CodebaseSearchDialog({
       setBranch(repository.defaultBranch ?? "");
       setQuery("");
       setResults([]);
+      setWikiResults([]);
+      setMode("");
+      setReason("");
       setSearched(false);
     }
   }, [open, repository]);
@@ -148,7 +184,10 @@ export function CodebaseSearchDialog({
         branch: branch.trim() || undefined,
         top_k: Number(topK) || 8,
       });
-      setResults(resp.results ?? []);
+      setResults(resp.codeResults ?? resp.results ?? []);
+      setWikiResults(resp.wikiResults ?? []);
+      setMode(resp.mode);
+      setReason(resp.reason);
       setSearched(true);
     } catch (error) {
       toast.error(t("toast.searchFailed"), {
@@ -221,12 +260,37 @@ export function CodebaseSearchDialog({
         </form>
 
         <div className="flex-1 overflow-y-auto px-6 py-4">
-          {!searched ? null : results.length === 0 ? (
+          {!searched ? null : results.length === 0 && wikiResults.length === 0 ? (
             <p className="text-center text-sm text-muted-foreground py-8">
               {t("searchDialog.noResults")}
             </p>
           ) : (
             <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                {mode ? (
+                  <Badge variant={mode === "semantic" ? "default" : "outline"}>
+                    {t("searchDialog.mode", { mode })}
+                  </Badge>
+                ) : null}
+                {reason ? (
+                  <span className="text-xs text-muted-foreground">{reason}</span>
+                ) : null}
+              </div>
+              {wikiResults.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t("searchDialog.wikiResults")}
+                  </p>
+                  {wikiResults.map((page) => (
+                    <WikiResultCard key={page.pageKey} page={page} />
+                  ))}
+                </div>
+              ) : null}
+              {results.length > 0 ? (
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t("searchDialog.codeResults")}
+                </p>
+              ) : null}
               {results.map((unit, i) => (
                 <CodeUnitCard key={`${unit.filePath}-${unit.symbolName ?? ""}-${i}`} unit={unit} />
               ))}

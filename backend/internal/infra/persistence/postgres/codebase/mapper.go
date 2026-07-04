@@ -88,14 +88,33 @@ func toRepoDomains(ms []models.CodeRepository) []domaincodebase.CodeRepository {
 // ─── RepositoryIndex ──────────────────────────────────────────────────────────
 
 func toIndexModel(d *domaincodebase.RepositoryIndex) models.RepositoryIndex {
+	wikiStatus := d.WikiStatus
+	if wikiStatus == "" {
+		wikiStatus = d.IndexStatus
+	}
+	if wikiStatus == "" {
+		wikiStatus = domaincodebase.IndexStatusPending
+	}
+	semanticStatus := d.SemanticStatus
+	if semanticStatus == "" {
+		semanticStatus = d.IndexStatus
+	}
+	if semanticStatus == "" {
+		semanticStatus = domaincodebase.IndexStatusPending
+	}
 	return models.RepositoryIndex{
 		RepoID:         d.RepoID,
 		Branch:         d.Branch,
 		CommitHash:     d.CommitHash,
 		IndexStatus:    string(d.IndexStatus),
 		IndexError:     d.IndexError,
+		WikiStatus:     string(wikiStatus),
+		WikiError:      d.WikiError,
+		SemanticStatus: string(semanticStatus),
+		SemanticError:  d.SemanticError,
 		FileCount:      d.FileCount,
 		UnitCount:      d.UnitCount,
+		WikiPageCount:  d.WikiPageCount,
 		ModelSignature: d.ModelSignature,
 		StartedAt:      d.StartedAt,
 		CompletedAt:    d.CompletedAt,
@@ -110,14 +129,29 @@ func toIndexDomain(m models.RepositoryIndex) domaincodebase.RepositoryIndex {
 		CommitHash:     m.CommitHash,
 		IndexStatus:    domaincodebase.IndexStatus(m.IndexStatus),
 		IndexError:     m.IndexError,
+		WikiStatus:     normalizeCapabilityStatus(m.WikiStatus, domaincodebase.IndexStatus(m.IndexStatus)),
+		WikiError:      m.WikiError,
+		SemanticStatus: normalizeCapabilityStatus(m.SemanticStatus, domaincodebase.IndexStatus(m.IndexStatus)),
+		SemanticError:  m.SemanticError,
 		FileCount:      m.FileCount,
 		UnitCount:      m.UnitCount,
+		WikiPageCount:  m.WikiPageCount,
 		ModelSignature: m.ModelSignature,
 		StartedAt:      m.StartedAt,
 		CompletedAt:    m.CompletedAt,
 		CreatedAt:      m.CreatedAt,
 		UpdatedAt:      m.UpdatedAt,
 	}
+}
+
+func normalizeCapabilityStatus(raw string, fallback domaincodebase.IndexStatus) domaincodebase.IndexStatus {
+	if raw != "" {
+		return domaincodebase.IndexStatus(raw)
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return domaincodebase.IndexStatusPending
 }
 
 func toIndexDomains(ms []models.RepositoryIndex) []domaincodebase.RepositoryIndex {
@@ -175,6 +209,57 @@ func toUnitDomains(ms []models.CodeUnit) []domaincodebase.CodeUnit {
 	result := make([]domaincodebase.CodeUnit, len(ms))
 	for i, m := range ms {
 		result[i] = toUnitDomain(m)
+	}
+	return result
+}
+
+// ─── RepositoryWikiPage ──────────────────────────────────────────────────────
+
+func toWikiPageModel(d domaincodebase.RepositoryWikiPage) models.RepositoryWikiPage {
+	refs := d.ReferencesJSON
+	if refs == "" {
+		refs = "[]"
+	}
+	return models.RepositoryWikiPage{
+		IndexID:        d.IndexID,
+		RepoID:         d.RepoID,
+		PageKey:        d.PageKey,
+		ParentKey:      d.ParentKey,
+		Kind:           string(d.Kind),
+		Title:          d.Title,
+		Path:           d.Path,
+		SortOrder:      d.SortOrder,
+		Markdown:       d.Markdown,
+		ReferencesJSON: refs,
+		TokenCount:     d.TokenCount,
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+	}
+}
+
+func toWikiPageDomain(m models.RepositoryWikiPage) domaincodebase.RepositoryWikiPage {
+	return domaincodebase.RepositoryWikiPage{
+		ID:             m.ID,
+		IndexID:        m.IndexID,
+		RepoID:         m.RepoID,
+		PageKey:        m.PageKey,
+		ParentKey:      m.ParentKey,
+		Kind:           domaincodebase.WikiPageKind(m.Kind),
+		Title:          m.Title,
+		Path:           m.Path,
+		SortOrder:      m.SortOrder,
+		Markdown:       m.Markdown,
+		ReferencesJSON: m.ReferencesJSON,
+		TokenCount:     m.TokenCount,
+		CreatedAt:      m.CreatedAt,
+		UpdatedAt:      m.UpdatedAt,
+	}
+}
+
+func toWikiPageDomains(ms []models.RepositoryWikiPage) []domaincodebase.RepositoryWikiPage {
+	result := make([]domaincodebase.RepositoryWikiPage, len(ms))
+	for i, m := range ms {
+		result[i] = toWikiPageDomain(m)
 	}
 	return result
 }

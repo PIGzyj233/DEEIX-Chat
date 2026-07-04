@@ -30,7 +30,8 @@
     "summarizing": "摘要生成",
     "embedding": "向量嵌入",
     "ready": "就绪",
-    "failed": "失败"
+    "failed": "失败",
+    "unavailable": "不可用"
   },
   "unitType": {
     "file_summary": "文件",
@@ -59,6 +60,7 @@
     "sync": "同步",
     "syncing": "同步中…",
     "indexes": "索引",
+    "wiki": "Wiki",
     "search": "搜索代码",
     "delete": "删除",
     "triggerIndex": "索引分支",
@@ -87,6 +89,8 @@
     "indexTriggered": "索引已启动",
     "indexFailed": "无法启动索引",
     "indexesLoadFailed": "加载索引列表失败",
+    "wikiLoadFailed": "加载 Wiki 失败",
+    "wikiPageLoadFailed": "加载 Wiki 页面失败",
     "searchFailed": "搜索失败"
   },
   "deleteDialog": {
@@ -144,7 +148,19 @@
     "notIndexed": "该仓库尚无就绪索引，请先触发索引。",
     "score": "相似度",
     "lines": "第 {start}–{end} 行",
+    "mode": "{mode} 模式",
+    "wikiResults": "Wiki",
+    "codeResults": "源码证据",
     "copyContent": "复制",
     "copied": "已复制"
+  },
+  "wikiDialog": {
+    "title": "Wiki — {name}",
+    "reload": "重新加载",
+    "loading": "加载中…",
+    "loadingPage": "正在加载页面…",
+    "empty": "暂无 Wiki 页面，请先触发索引。",
+    "selectPage": "选择一个 Wiki 页面",
+    "semantic": "语义 {status}"
   }
 }

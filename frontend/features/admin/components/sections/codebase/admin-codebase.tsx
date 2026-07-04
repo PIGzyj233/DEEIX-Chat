@@ -30,6 +30,11 @@ const CodebaseSearchDialog = dynamic(
   { ssr: false },
 );
 
+const CodebaseWikiDialog = dynamic(
+  () => import("./codebase-wiki-dialog").then((m) => m.CodebaseWikiDialog),
+  { ssr: false },
+);
+
 export function AdminCodebasePage() {
   const t = useTranslations("adminCodebase");
   const cb = useAdminCodebase();
@@ -74,6 +79,7 @@ export function AdminCodebasePage() {
         onEdit={cb.handleEdit}
         onSync={(item) => void cb.handleSync(item)}
         onIndexes={cb.handleOpenIndexes}
+        onWiki={cb.handleOpenWiki}
         onSearch={cb.handleOpenSearch}
         onDelete={cb.handleDelete}
       />
@@ -117,6 +123,14 @@ export function AdminCodebasePage() {
           open
           onOpenChange={(open) => { if (!open) cb.closeSearch(); }}
           repository={cb.searchTarget}
+        />
+      ) : null}
+
+      {cb.wikiOpen ? (
+        <CodebaseWikiDialog
+          open
+          onOpenChange={(open) => { if (!open) cb.closeWiki(); }}
+          repository={cb.wikiTarget}
         />
       ) : null}
     </div>

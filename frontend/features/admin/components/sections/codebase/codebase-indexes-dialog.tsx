@@ -69,6 +69,7 @@ function IndexStatusBadge({ status }: { status: CodebaseIndexStatus }) {
     embedding: "secondary",
     ready: "default",
     failed: "destructive",
+    unavailable: "outline",
   };
   return <Badge variant={variantMap[status]}>{t(status)}</Badge>;
 }
@@ -205,7 +206,14 @@ export function CodebaseIndexesDialog({
                     <TableRow key={idx.id}>
                       <TableCell className="font-mono text-xs">{idx.branch}</TableCell>
                       <TableCell>
-                        <IndexStatusBadge status={idx.status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <IndexStatusBadge status={idx.wikiStatus} />
+                          <Badge variant="outline" className="text-[10px] px-1 py-0">
+                            {t("wikiDialog.semantic", {
+                              status: t(`indexStatus.${idx.semanticStatus}` as const),
+                            })}
+                          </Badge>
+                        </div>
                       </TableCell>
                       <TableCell className="text-sm">{idx.fileCount ?? "—"}</TableCell>
                       <TableCell className="text-sm">{idx.unitCount ?? "—"}</TableCell>

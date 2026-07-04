@@ -32,6 +32,7 @@ import {
   RefreshCw,
   Search,
   Layers,
+  BookOpen,
   Trash2,
 } from "lucide-react";
 import type { CodeRepositoryView, CodebaseSyncPhase, CodebaseSyncStatus } from "@/features/admin/api/codebase.types";
@@ -73,6 +74,7 @@ type CodebaseTableProps = {
   onEdit: (item: CodeRepositoryView) => void;
   onSync: (item: CodeRepositoryView) => void;
   onIndexes: (item: CodeRepositoryView) => void;
+  onWiki: (item: CodeRepositoryView) => void;
   onSearch: (item: CodeRepositoryView) => void;
   onDelete: (item: CodeRepositoryView) => void;
 };
@@ -84,6 +86,7 @@ export function CodebaseTable({
   onEdit,
   onSync,
   onIndexes,
+  onWiki,
   onSearch,
   onDelete,
 }: CodebaseTableProps) {
@@ -182,6 +185,10 @@ export function CodebaseTable({
                       <DropdownMenuItem onClick={() => onIndexes(item)}>
                         <Layers className="mr-2 size-3.5" />
                         {t("actions.indexes")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => onWiki(item)}>
+                        <BookOpen className="mr-2 size-3.5" />
+                        {t("actions.wiki")}
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => onSearch(item)}>
                         <Search className="mr-2 size-3.5" />

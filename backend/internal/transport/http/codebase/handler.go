@@ -100,11 +100,35 @@ type IndexResponse struct {
 	CommitHash     string  `json:"commit_hash"`
 	Status         string  `json:"status"`
 	IndexError     string  `json:"error,omitempty"`
+	WikiStatus     string  `json:"wiki_status"`
+	WikiError      string  `json:"wiki_error,omitempty"`
+	SemanticStatus string  `json:"semantic_status"`
+	SemanticError  string  `json:"semantic_error,omitempty"`
 	FileCount      int     `json:"file_count"`
 	UnitCount      int     `json:"unit_count"`
+	WikiPageCount  int     `json:"wiki_page_count"`
 	ModelSignature string  `json:"model_signature,omitempty"`
 	StartedAt      *string `json:"started_at,omitempty"`
 	CompletedAt    *string `json:"completed_at,omitempty"`
+}
+
+type WikiPageResponse struct {
+	PageKey        string  `json:"page_key"`
+	ParentKey      string  `json:"parent_key,omitempty"`
+	Kind           string  `json:"kind"`
+	Title          string  `json:"title"`
+	Path           string  `json:"path,omitempty"`
+	SortOrder      int     `json:"sort_order"`
+	Markdown       string  `json:"markdown,omitempty"`
+	ReferencesJSON string  `json:"references_json,omitempty"`
+	Score          float32 `json:"score,omitempty"`
+	CreatedAt      string  `json:"created_at,omitempty"`
+	UpdatedAt      string  `json:"updated_at,omitempty"`
+}
+
+type WikiPagesResponse struct {
+	Index IndexResponse      `json:"index"`
+	Pages []WikiPageResponse `json:"pages"`
 }
 
 type CodeUnitResponse struct {
@@ -120,9 +144,12 @@ type CodeUnitResponse struct {
 }
 
 type SearchResponse struct {
-	Results []CodeUnitResponse `json:"results"`
-	Status  string             `json:"status"`
-	Reason  string             `json:"reason,omitempty"`
+	Mode        string             `json:"mode"`
+	Results     []CodeUnitResponse `json:"results"`
+	WikiResults []WikiPageResponse `json:"wiki_results"`
+	CodeResults []CodeUnitResponse `json:"code_results"`
+	Status      string             `json:"status"`
+	Reason      string             `json:"reason,omitempty"`
 }
 
 // ─── 处理器方法 ───────────────────────────────────────────────────────────────
@@ -382,6 +409,70 @@ func (h *Handler) GetIndex(c *gin.Context) {
 	response.Success(c, toIndexResponse(item))
 }
 
+// ListWikiPages godoc
+// @Summary 查询代码库 Wiki 页面树
+// @Tags codebase
+// @Security BearerAuth
+// @Param id path string true "仓库 public_id"
+// @Param branch query string false "分支名"
+// @Success 200 {object} WikiPagesResponse
+// @Router /code-repositories/{id}/wiki [get]
+func (h *Handler) ListWikiPages(c *gin.Context) {
+	userID := middleware.MustUserID(c)
+	publicID := c.Param("id")
+	branch := c.Query("branch")
+	pages, index, err := h.service.ListWikiPages(c.Request.Context(), userID, publicID, branch)
+	if err != nil {
+		switch {
+		case errors.Is(err, appcodebase.ErrRepoNotFound):
+			response.Error(c, http.StatusNotFound, "repository not found")
+		case errors.Is(err, appcodebase.ErrIndexNotFound):
+			response.Error(c, http.StatusNotFound, "index not found")
+		default:
+			response.Error(c, http.StatusInternalServerError, "list wiki pages failed")
+		}
+		return
+	}
+	items := make([]WikiPageResponse, 0, len(pages))
+	for _, page := range pages {
+		items = append(items, toWikiPageResponse(page, 0, false))
+	}
+	response.Success(c, WikiPagesResponse{Index: toIndexResponse(index), Pages: items})
+}
+
+// GetWikiPage godoc
+// @Summary 查询代码库 Wiki 页面内容
+// @Tags codebase
+// @Security BearerAuth
+// @Param id path string true "仓库 public_id"
+// @Param page_key path string true "页面 key"
+// @Param branch query string false "分支名"
+// @Success 200 {object} WikiPageResponse
+// @Router /code-repositories/{id}/wiki/{page_key} [get]
+func (h *Handler) GetWikiPage(c *gin.Context) {
+	userID := middleware.MustUserID(c)
+	publicID := c.Param("id")
+	pageKey := c.Param("page_key")
+	if len(pageKey) > 0 && pageKey[0] == '/' {
+		pageKey = pageKey[1:]
+	}
+	page, _, err := h.service.GetWikiPage(c.Request.Context(), userID, publicID, c.Query("branch"), pageKey)
+	if err != nil {
+		switch {
+		case errors.Is(err, appcodebase.ErrRepoNotFound):
+			response.Error(c, http.StatusNotFound, "repository not found")
+		case errors.Is(err, appcodebase.ErrIndexNotFound):
+			response.Error(c, http.StatusNotFound, "index not found")
+		case errors.Is(err, appcodebase.ErrWikiPageNotFound):
+			response.Error(c, http.StatusNotFound, "wiki page not found")
+		default:
+			response.Error(c, http.StatusInternalServerError, "get wiki page failed")
+		}
+		return
+	}
+	response.Success(c, toWikiPageResponse(*page, 0, true))
+}
+
 // Search godoc
 // @Summary 代码库语义检索
 // @Tags codebase
@@ -434,10 +525,17 @@ func (h *Handler) Search(c *gin.Context) {
 	for _, u := range result.Units {
 		units = append(units, toCodeUnitResponse(u))
 	}
+	wikiPages := make([]WikiPageResponse, 0, len(result.WikiPages))
+	for _, page := range result.WikiPages {
+		wikiPages = append(wikiPages, toWikiPageSearchResponse(page))
+	}
 	response.Success(c, SearchResponse{
-		Results: units,
-		Status:  result.Status,
-		Reason:  result.Reason,
+		Mode:        result.Mode,
+		Results:     units,
+		WikiResults: wikiPages,
+		CodeResults: units,
+		Status:      result.Status,
+		Reason:      result.Reason,
 	})
 }
 
@@ -480,8 +578,13 @@ func toIndexResponse(item *domaincodebase.RepositoryIndex) IndexResponse {
 		CommitHash:     item.CommitHash,
 		Status:         string(item.IndexStatus),
 		IndexError:     item.IndexError,
+		WikiStatus:     string(item.WikiStatus),
+		WikiError:      item.WikiError,
+		SemanticStatus: string(item.SemanticStatus),
+		SemanticError:  item.SemanticError,
 		FileCount:      item.FileCount,
 		UnitCount:      item.UnitCount,
+		WikiPageCount:  item.WikiPageCount,
 		ModelSignature: item.ModelSignature,
 	}
 	if item.StartedAt != nil {
@@ -493,6 +596,33 @@ func toIndexResponse(item *domaincodebase.RepositoryIndex) IndexResponse {
 		r.CompletedAt = &s
 	}
 	return r
+}
+
+func toWikiPageResponse(page domaincodebase.RepositoryWikiPage, score float32, includeMarkdown bool) WikiPageResponse {
+	r := WikiPageResponse{
+		PageKey:        page.PageKey,
+		ParentKey:      page.ParentKey,
+		Kind:           string(page.Kind),
+		Title:          page.Title,
+		Path:           page.Path,
+		SortOrder:      page.SortOrder,
+		ReferencesJSON: page.ReferencesJSON,
+		Score:          score,
+	}
+	if includeMarkdown {
+		r.Markdown = page.Markdown
+	}
+	if !page.CreatedAt.IsZero() {
+		r.CreatedAt = page.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	if !page.UpdatedAt.IsZero() {
+		r.UpdatedAt = page.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return r
+}
+
+func toWikiPageSearchResponse(page domaincodebase.RepositoryWikiPageSearchResult) WikiPageResponse {
+	return toWikiPageResponse(page.RepositoryWikiPage, page.Similarity, true)
 }
 
 func toCodeUnitResponse(u domaincodebase.CodeUnitSearchResult) CodeUnitResponse {

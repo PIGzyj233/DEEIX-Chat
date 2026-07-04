@@ -45,6 +45,8 @@ type UseAdminCodebaseState = {
   deleteTarget: CodeRepositoryView | null;
   indexesTarget: CodeRepositoryView | null;
   indexesOpen: boolean;
+  wikiTarget: CodeRepositoryView | null;
+  wikiOpen: boolean;
   searchTarget: CodeRepositoryView | null;
   searchOpen: boolean;
   load: (options?: { silent?: boolean }) => Promise<void>;
@@ -56,6 +58,8 @@ type UseAdminCodebaseState = {
   closeDelete: () => void;
   handleOpenIndexes: (item: CodeRepositoryView) => void;
   closeIndexes: () => void;
+  handleOpenWiki: (item: CodeRepositoryView) => void;
+  closeWiki: () => void;
   handleOpenSearch: (item: CodeRepositoryView) => void;
   closeSearch: () => void;
   handleSheetSuccess: (item: CodeRepositoryView) => void;
@@ -83,6 +87,8 @@ export function useAdminCodebase(): UseAdminCodebaseState {
   const [deleteTarget, setDeleteTarget] = React.useState<CodeRepositoryView | null>(null);
   const [indexesTarget, setIndexesTarget] = React.useState<CodeRepositoryView | null>(null);
   const [indexesOpen, setIndexesOpen] = React.useState(false);
+  const [wikiTarget, setWikiTarget] = React.useState<CodeRepositoryView | null>(null);
+  const [wikiOpen, setWikiOpen] = React.useState(false);
   const [searchTarget, setSearchTarget] = React.useState<CodeRepositoryView | null>(null);
   const [searchOpen, setSearchOpen] = React.useState(false);
 
@@ -210,6 +216,15 @@ export function useAdminCodebase(): UseAdminCodebaseState {
     setIndexesTarget(null);
   }
 
+  function handleOpenWiki(item: CodeRepositoryView) {
+    setWikiTarget(item);
+    setWikiOpen(true);
+  }
+  function closeWiki() {
+    setWikiOpen(false);
+    setWikiTarget(null);
+  }
+
   function handleOpenSearch(item: CodeRepositoryView) {
     setSearchTarget(item);
     setSearchOpen(true);
@@ -256,6 +271,8 @@ export function useAdminCodebase(): UseAdminCodebaseState {
     deleteTarget,
     indexesTarget,
     indexesOpen,
+    wikiTarget,
+    wikiOpen,
     searchTarget,
     searchOpen,
     load,
@@ -267,6 +284,8 @@ export function useAdminCodebase(): UseAdminCodebaseState {
     closeDelete,
     handleOpenIndexes,
     closeIndexes,
+    handleOpenWiki,
+    closeWiki,
     handleOpenSearch,
     closeSearch,
     handleSheetSuccess,

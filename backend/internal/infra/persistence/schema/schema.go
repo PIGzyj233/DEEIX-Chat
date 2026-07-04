@@ -58,6 +58,7 @@ func Models() []interface{} {
 		&model.CodeRepository{},
 		&model.RepositoryIndex{},
 		&model.CodeUnit{},
+		&model.RepositoryWikiPage{},
 	}
 }
 

@@ -26,8 +26,10 @@ type CodebaseRepository interface {
 	GetRepositoryIndexByID(ctx context.Context, indexID uint) (*domaincodebase.RepositoryIndex, error)
 	ListRepositoryIndexes(ctx context.Context, repoID uint) ([]domaincodebase.RepositoryIndex, error)
 	UpdateRepositoryIndexStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, indexErr string) error
+	UpdateRepositoryIndexWikiStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, wikiErr string) error
+	UpdateRepositoryIndexSemanticStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, semanticErr string) error
 	UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fileCount int, unitCount int, commitHash string) error
-	SetRepositoryIndexCompleted(ctx context.Context, indexID uint, fileCount int, unitCount int) error
+	SetRepositoryIndexCompleted(ctx context.Context, indexID uint, fileCount int, unitCount int, wikiPageCount int) error
 	DeleteRepositoryIndexByID(ctx context.Context, indexID uint) error
 
 	// ── 代码单元操作 ──
@@ -41,8 +43,18 @@ type CodebaseRepository interface {
 
 	// SearchCodeUnitsByType 限定 unitType 后执行检索。
 	SearchCodeUnitsByType(ctx context.Context, indexID uint, queryEmbedding []float32, unitType domaincodebase.UnitType, topK int) ([]domaincodebase.CodeUnitSearchResult, error)
+	KeywordSearchCodeUnits(ctx context.Context, indexID uint, query string, topK int) ([]domaincodebase.CodeUnitSearchResult, error)
 
 	GetCodeUnitsByFilePath(ctx context.Context, indexID uint, filePath string) ([]domaincodebase.CodeUnit, error)
 	DeleteCodeUnitsByFilePath(ctx context.Context, indexID uint, filePath string) error
 	DeleteCodeUnitsByIndexID(ctx context.Context, indexID uint) error
+
+	// ── Wiki 页面操作 ──
+
+	ReplaceWikiPages(ctx context.Context, indexID uint, pages []domaincodebase.RepositoryWikiPage, embeddings [][]float32) error
+	ListWikiPages(ctx context.Context, indexID uint) ([]domaincodebase.RepositoryWikiPage, error)
+	GetWikiPage(ctx context.Context, indexID uint, pageKey string) (*domaincodebase.RepositoryWikiPage, error)
+	SearchWikiPages(ctx context.Context, indexID uint, queryEmbedding []float32, topK int) ([]domaincodebase.RepositoryWikiPageSearchResult, error)
+	KeywordSearchWikiPages(ctx context.Context, indexID uint, query string, topK int) ([]domaincodebase.RepositoryWikiPageSearchResult, error)
+	DeleteWikiPagesByIndexID(ctx context.Context, indexID uint) error
 }

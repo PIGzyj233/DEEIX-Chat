@@ -16,7 +16,15 @@ export type CodebaseIndexStatus =
   | "summarizing"
   | "embedding"
   | "ready"
-  | "failed";
+  | "failed"
+  | "unavailable";
+export type CodebaseSemanticStatus = CodebaseIndexStatus;
+export type CodebaseWikiStatus = CodebaseIndexStatus;
+export type CodebaseWikiPageKind =
+  | "overview"
+  | "architecture"
+  | "module"
+  | "file";
 export type CodebaseUnitType =
   | "file_summary"
   | "function"
@@ -104,8 +112,13 @@ export type RepositoryIndexView = {
   commitHash: string;
   status: CodebaseIndexStatus;
   error: string;
+  wikiStatus: CodebaseWikiStatus;
+  wikiError: string;
+  semanticStatus: CodebaseSemanticStatus;
+  semanticError: string;
   fileCount: number;
   unitCount: number;
+  wikiPageCount: number;
   modelSignature: string;
   startedAt: string;
   completedAt: string;
@@ -117,8 +130,13 @@ export type RepositoryIndexWire = {
   commit_hash?: string;
   status: CodebaseIndexStatus;
   error?: string;
+  wiki_status?: CodebaseWikiStatus;
+  wiki_error?: string;
+  semantic_status?: CodebaseSemanticStatus;
+  semantic_error?: string;
   file_count?: number;
   unit_count?: number;
+  wiki_page_count?: number;
   model_signature?: string;
   started_at?: string | null;
   completed_at?: string | null;
@@ -156,6 +174,44 @@ export type CodeUnitWire = {
   score?: number;
 };
 
+export type WikiPageView = {
+  pageKey: string;
+  parentKey: string;
+  kind: CodebaseWikiPageKind;
+  title: string;
+  path: string;
+  sortOrder: number;
+  markdown: string;
+  referencesJSON: string;
+  score: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WikiPageWire = {
+  page_key?: string;
+  parent_key?: string;
+  kind?: CodebaseWikiPageKind;
+  title?: string;
+  path?: string;
+  sort_order?: number;
+  markdown?: string;
+  references_json?: string;
+  score?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type WikiPagesResponse = {
+  index: RepositoryIndexView;
+  pages: WikiPageView[];
+};
+
+export type WikiPagesWireResponse = {
+  index?: RepositoryIndexWire;
+  pages?: WikiPageWire[];
+};
+
 export type SearchCodeRequest = {
   query: string;
   branch?: string;
@@ -163,13 +219,19 @@ export type SearchCodeRequest = {
 };
 
 export type SearchCodeResponse = {
+  mode: "semantic" | "keyword" | "";
   results: CodeUnitView[];
+  wikiResults: WikiPageView[];
+  codeResults: CodeUnitView[];
   status: string;
   reason: string;
 };
 
 export type SearchCodeWireResponse = {
+  mode?: "semantic" | "keyword";
   results?: CodeUnitWire[];
+  wiki_results?: WikiPageWire[];
+  code_results?: CodeUnitWire[];
   status?: string;
   reason?: string;
 };

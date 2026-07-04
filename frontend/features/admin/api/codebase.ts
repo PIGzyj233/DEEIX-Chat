@@ -16,6 +16,10 @@ import type {
   SearchCodeResponse,
   SearchCodeWireResponse,
   CodeUnitWire,
+  WikiPageWire,
+  WikiPageView,
+  WikiPagesResponse,
+  WikiPagesWireResponse,
 } from "@/features/admin/api/codebase.types";
 import { normalizeAdminPagePayload, type AdminPageOptions } from "./shared";
 
@@ -45,11 +49,32 @@ function normalizeRepositoryIndex(item: RepositoryIndexWire): RepositoryIndexVie
     commitHash: item.commit_hash ?? "",
     status: item.status,
     error: item.error ?? "",
+    wikiStatus: item.wiki_status ?? item.status,
+    wikiError: item.wiki_error ?? "",
+    semanticStatus: item.semantic_status ?? item.status,
+    semanticError: item.semantic_error ?? "",
     fileCount: item.file_count ?? 0,
     unitCount: item.unit_count ?? 0,
+    wikiPageCount: item.wiki_page_count ?? 0,
     modelSignature: item.model_signature ?? "",
     startedAt: item.started_at ?? "",
     completedAt: item.completed_at ?? "",
+  };
+}
+
+function normalizeWikiPage(item: WikiPageWire): WikiPageView {
+  return {
+    pageKey: item.page_key ?? "",
+    parentKey: item.parent_key ?? "",
+    kind: item.kind ?? "overview",
+    title: item.title ?? "",
+    path: item.path ?? "",
+    sortOrder: item.sort_order ?? 0,
+    markdown: item.markdown ?? "",
+    referencesJSON: item.references_json ?? "[]",
+    score: item.score ?? 0,
+    createdAt: item.created_at ?? "",
+    updatedAt: item.updated_at ?? "",
   };
 }
 
@@ -199,6 +224,44 @@ export async function getCodeRepositoryIndex(
 }
 
 // ---------------------------------------------------------------------------
+// Wiki
+// ---------------------------------------------------------------------------
+
+export async function listCodeRepositoryWikiPages(
+  accessToken: string,
+  repoID: string,
+  branch?: string,
+): Promise<WikiPagesResponse> {
+  const params = new URLSearchParams();
+  if (branch) params.set("branch", branch);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await authedRequest<WikiPagesWireResponse>(
+    `/api/v1/code-repositories/${pathParam(repoID)}/wiki${suffix}`,
+    { accessToken },
+  );
+  return {
+    index: normalizeRepositoryIndex(data.index ?? { id: 0, branch: "", status: "pending" }),
+    pages: (data.pages ?? []).map(normalizeWikiPage),
+  };
+}
+
+export async function getCodeRepositoryWikiPage(
+  accessToken: string,
+  repoID: string,
+  pageKey: string,
+  branch?: string,
+): Promise<WikiPageView> {
+  const params = new URLSearchParams();
+  if (branch) params.set("branch", branch);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await authedRequest<WikiPageWire>(
+    `/api/v1/code-repositories/${pathParam(repoID)}/wiki/${pathParam(pageKey)}${suffix}`,
+    { accessToken },
+  );
+  return normalizeWikiPage(data);
+}
+
+// ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
 
@@ -212,7 +275,10 @@ export async function searchCodeRepository(
     { method: "POST", accessToken, body: payload },
   );
   return {
+    mode: data.mode ?? "",
     results: (data.results ?? []).map(normalizeCodeUnit),
+    wikiResults: (data.wiki_results ?? []).map(normalizeWikiPage),
+    codeResults: (data.code_results ?? data.results ?? []).map(normalizeCodeUnit),
     status: data.status ?? "",
     reason: data.reason ?? "",
   };

@@ -12,6 +12,17 @@ const (
 	IndexStatusEmbedding   IndexStatus = "embedding"
 	IndexStatusReady       IndexStatus = "ready"
 	IndexStatusFailed      IndexStatus = "failed"
+	IndexStatusUnavailable IndexStatus = "unavailable"
+)
+
+// WikiPageKind 标识代码库 Wiki 页面类型。
+type WikiPageKind string
+
+const (
+	WikiPageKindOverview     WikiPageKind = "overview"
+	WikiPageKindArchitecture WikiPageKind = "architecture"
+	WikiPageKindModule       WikiPageKind = "module"
+	WikiPageKindFile         WikiPageKind = "file"
 )
 
 // UnitType 标识代码单元的类型。
@@ -71,8 +82,13 @@ type RepositoryIndex struct {
 	CommitHash     string
 	IndexStatus    IndexStatus
 	IndexError     string
+	WikiStatus     IndexStatus
+	WikiError      string
+	SemanticStatus IndexStatus
+	SemanticError  string
 	FileCount      int
 	UnitCount      int
+	WikiPageCount  int
 	ModelSignature string // 嵌入模型指纹，用于 stale 检测
 	StartedAt      *time.Time
 	CompletedAt    *time.Time
@@ -96,6 +112,30 @@ type CodeUnit struct {
 	TokenCount  int
 	ImportsJSON string // JSON 数组，记录该单元引用的其他文件路径
 	CreatedAt   time.Time
+}
+
+// RepositoryWikiPage 存储代码库 Wiki 的一个 Markdown 页面。
+type RepositoryWikiPage struct {
+	ID             uint
+	IndexID        uint
+	RepoID         uint
+	PageKey        string
+	ParentKey      string
+	Kind           WikiPageKind
+	Title          string
+	Path           string
+	SortOrder      int
+	Markdown       string
+	ReferencesJSON string
+	TokenCount     int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// RepositoryWikiPageSearchResult 包装 Wiki 页面和检索分数。
+type RepositoryWikiPageSearchResult struct {
+	RepositoryWikiPage
+	Similarity float32
 }
 
 // CodeUnitSearchResult 包装代码单元及其检索相似度分数。
@@ -122,8 +162,10 @@ type RetrieveCodeInput struct {
 
 // RetrieveCodeResult 汇总代码检索结果和诊断信息。
 type RetrieveCodeResult struct {
-	Units  []CodeUnitSearchResult
-	Status string // hit | empty | low_score | error | unavailable
-	Reason string
-	Cached bool
+	Mode      string // semantic | keyword
+	WikiPages []RepositoryWikiPageSearchResult
+	Units     []CodeUnitSearchResult
+	Status    string // hit | empty | low_score | error | unavailable | degraded
+	Reason    string
+	Cached    bool
 }

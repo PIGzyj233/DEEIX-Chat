@@ -30,7 +30,8 @@
     "summarizing": "Summarizing",
     "embedding": "Embedding",
     "ready": "Ready",
-    "failed": "Failed"
+    "failed": "Failed",
+    "unavailable": "Unavailable"
   },
   "unitType": {
     "file_summary": "File",
@@ -59,6 +60,7 @@
     "sync": "Sync",
     "syncing": "Syncing…",
     "indexes": "Indexes",
+    "wiki": "Wiki",
     "search": "Search code",
     "delete": "Delete",
     "triggerIndex": "Index branch",
@@ -87,6 +89,8 @@
     "indexTriggered": "Indexing started",
     "indexFailed": "Could not start indexing",
     "indexesLoadFailed": "Failed to load indexes",
+    "wikiLoadFailed": "Failed to load wiki",
+    "wikiPageLoadFailed": "Failed to load wiki page",
     "searchFailed": "Search failed"
   },
   "deleteDialog": {
@@ -144,7 +148,19 @@
     "notIndexed": "This repository has no ready index. Trigger an index first.",
     "score": "Score",
     "lines": "Lines {start}–{end}",
+    "mode": "{mode} mode",
+    "wikiResults": "Wiki",
+    "codeResults": "Source evidence",
     "copyContent": "Copy",
     "copied": "Copied"
+  },
+  "wikiDialog": {
+    "title": "Wiki — {name}",
+    "reload": "Reload",
+    "loading": "Loading…",
+    "loadingPage": "Loading page…",
+    "empty": "No wiki pages. Trigger an index first.",
+    "selectPage": "Select a wiki page",
+    "semantic": "Semantic {status}"
   }
 }

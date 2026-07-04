@@ -300,7 +300,7 @@ func NewApp() (*App, error) {
 	skillModule := skillhttp.NewModule(skillHandler)
 
 	codebaseRepo := codebaserepo.NewRepo(db)
-	codebaseService := appcodebase.NewServiceWithRuntime(runtimeCfg, codebaseRepo, embedClient, log)
+	codebaseService := appcodebase.NewServiceWithRuntimeAndLLM(runtimeCfg, codebaseRepo, embedClient, channelService, llmClient, log)
 	codebaseHandler := codebasehttp.NewHandler(codebaseService)
 	codebaseModule := codebasehttp.NewModule(codebaseHandler)
 

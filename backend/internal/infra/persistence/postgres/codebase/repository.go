@@ -160,9 +160,13 @@ func (r *Repo) UpsertRepositoryIndex(ctx context.Context, item *domaincodebase.R
 	if existing != nil {
 		item.ID = existing.ID
 		updates := map[string]interface{}{
-			"index_status": string(item.IndexStatus),
-			"index_error":  item.IndexError,
-			"commit_hash":  item.CommitHash,
+			"index_status":    string(item.IndexStatus),
+			"index_error":     item.IndexError,
+			"wiki_status":     string(item.WikiStatus),
+			"wiki_error":      item.WikiError,
+			"semantic_status": string(item.SemanticStatus),
+			"semantic_error":  item.SemanticError,
+			"commit_hash":     item.CommitHash,
 		}
 		if item.ModelSignature != "" {
 			updates["model_signature"] = item.ModelSignature
@@ -219,6 +223,26 @@ func (r *Repo) UpdateRepositoryIndexStatus(ctx context.Context, indexID uint, st
 		Updates(updates).Error)
 }
 
+func (r *Repo) UpdateRepositoryIndexWikiStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, wikiErr string) error {
+	updates := map[string]interface{}{
+		"wiki_status": string(status),
+		"wiki_error":  wikiErr,
+	}
+	return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
+		Where("id = ?", indexID).
+		Updates(updates).Error)
+}
+
+func (r *Repo) UpdateRepositoryIndexSemanticStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, semanticErr string) error {
+	updates := map[string]interface{}{
+		"semantic_status": string(status),
+		"semantic_error":  semanticErr,
+	}
+	return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
+		Where("id = ?", indexID).
+		Updates(updates).Error)
+}
+
 func (r *Repo) UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fileCount int, unitCount int, commitHash string) error {
 	updates := map[string]interface{}{
 		"file_count": fileCount,
@@ -232,16 +256,17 @@ func (r *Repo) UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fil
 		Updates(updates).Error)
 }
 
-func (r *Repo) SetRepositoryIndexCompleted(ctx context.Context, indexID uint, fileCount int, unitCount int) error {
+func (r *Repo) SetRepositoryIndexCompleted(ctx context.Context, indexID uint, fileCount int, unitCount int, wikiPageCount int) error {
 	now := time.Now()
 	return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
 		Where("id = ?", indexID).
 		Updates(map[string]interface{}{
-			"index_status": string(domaincodebase.IndexStatusReady),
-			"index_error":  "",
-			"file_count":   fileCount,
-			"unit_count":   unitCount,
-			"completed_at": now,
+			"index_status":    string(domaincodebase.IndexStatusReady),
+			"index_error":     "",
+			"file_count":      fileCount,
+			"unit_count":      unitCount,
+			"wiki_page_count": wikiPageCount,
+			"completed_at":    now,
 		}).Error)
 }
 
@@ -339,6 +364,36 @@ func (r *Repo) searchCodeUnits(ctx context.Context, indexID uint, queryEmbedding
 	return results, nil
 }
 
+func (r *Repo) KeywordSearchCodeUnits(ctx context.Context, indexID uint, query string, topK int) ([]domaincodebase.CodeUnitSearchResult, error) {
+	if topK <= 0 {
+		topK = 10
+	}
+	terms := keywordTerms(query)
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	q := r.db.WithContext(ctx).
+		Where("index_id = ?", indexID).
+		Order("unit_type ASC, file_path ASC, start_line ASC").
+		Limit(topK)
+	for _, term := range terms {
+		like := "%" + term + "%"
+		q = q.Where("(LOWER(file_path) LIKE ? OR LOWER(symbol_name) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(raw_content) LIKE ?)", like, like, like, like)
+	}
+	var items []models.CodeUnit
+	if err := q.Find(&items).Error; err != nil {
+		return nil, translateError(err)
+	}
+	results := make([]domaincodebase.CodeUnitSearchResult, 0, len(items))
+	for _, item := range items {
+		results = append(results, domaincodebase.CodeUnitSearchResult{
+			CodeUnit:   toUnitDomain(item),
+			Similarity: 0,
+		})
+	}
+	return results, nil
+}
+
 func (r *Repo) GetCodeUnitsByFilePath(ctx context.Context, indexID uint, filePath string) ([]domaincodebase.CodeUnit, error) {
 	var items []models.CodeUnit
 	if err := r.db.WithContext(ctx).
@@ -362,7 +417,150 @@ func (r *Repo) DeleteCodeUnitsByIndexID(ctx context.Context, indexID uint) error
 		Delete(&models.CodeUnit{}).Error)
 }
 
+// ─── Wiki 页面操作 ───────────────────────────────────────────────────────────
+
+func (r *Repo) ReplaceWikiPages(ctx context.Context, indexID uint, pages []domaincodebase.RepositoryWikiPage, embeddings [][]float32) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("index_id = ?", indexID).Delete(&models.RepositoryWikiPage{}).Error; err != nil {
+			return err
+		}
+		if len(pages) == 0 {
+			return nil
+		}
+		entities := make([]models.RepositoryWikiPage, len(pages))
+		for i, page := range pages {
+			entities[i] = toWikiPageModel(page)
+		}
+		if err := tx.CreateInBatches(&entities, 50).Error; err != nil {
+			return err
+		}
+		if len(embeddings) > 0 && r.db.Dialector.Name() == "postgres" {
+			for i, entity := range entities {
+				if i >= len(embeddings) || len(embeddings[i]) == 0 {
+					continue
+				}
+				vec := normalizeVector(embeddings[i], 1536)
+				if err := tx.Exec(
+					"UPDATE repository_wiki_pages SET embedding = ?::vector WHERE id = ?",
+					pgVectorLiteral(vec), entity.ID,
+				).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Repo) ListWikiPages(ctx context.Context, indexID uint) ([]domaincodebase.RepositoryWikiPage, error) {
+	var items []models.RepositoryWikiPage
+	if err := r.db.WithContext(ctx).
+		Where("index_id = ?", indexID).
+		Order("sort_order ASC, id ASC").
+		Find(&items).Error; err != nil {
+		return nil, translateError(err)
+	}
+	return toWikiPageDomains(items), nil
+}
+
+func (r *Repo) GetWikiPage(ctx context.Context, indexID uint, pageKey string) (*domaincodebase.RepositoryWikiPage, error) {
+	var item models.RepositoryWikiPage
+	if err := r.db.WithContext(ctx).
+		Where("index_id = ? AND page_key = ?", indexID, strings.TrimSpace(pageKey)).
+		First(&item).Error; err != nil {
+		return nil, translateError(err)
+	}
+	result := toWikiPageDomain(item)
+	return &result, nil
+}
+
+func (r *Repo) SearchWikiPages(ctx context.Context, indexID uint, queryEmbedding []float32, topK int) ([]domaincodebase.RepositoryWikiPageSearchResult, error) {
+	if topK <= 0 {
+		topK = 10
+	}
+	vec := normalizeVector(queryEmbedding, 1536)
+	type row struct {
+		models.RepositoryWikiPage
+		Similarity float32
+	}
+	var rows []row
+	if err := r.db.WithContext(ctx).
+		Table("repository_wiki_pages").
+		Select("repository_wiki_pages.*, (1 - (embedding <=> ?::vector)) AS similarity", pgVectorLiteral(vec)).
+		Where("index_id = ? AND embedding IS NOT NULL", indexID).
+		Order("similarity DESC").
+		Limit(topK).
+		Find(&rows).Error; err != nil {
+		return nil, translateError(err)
+	}
+	results := make([]domaincodebase.RepositoryWikiPageSearchResult, len(rows))
+	for i, row := range rows {
+		results[i] = domaincodebase.RepositoryWikiPageSearchResult{
+			RepositoryWikiPage: toWikiPageDomain(row.RepositoryWikiPage),
+			Similarity:         row.Similarity,
+		}
+	}
+	return results, nil
+}
+
+func (r *Repo) KeywordSearchWikiPages(ctx context.Context, indexID uint, query string, topK int) ([]domaincodebase.RepositoryWikiPageSearchResult, error) {
+	if topK <= 0 {
+		topK = 10
+	}
+	terms := keywordTerms(query)
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	q := r.db.WithContext(ctx).
+		Where("index_id = ?", indexID).
+		Order("sort_order ASC, id ASC").
+		Limit(topK)
+	for _, term := range terms {
+		like := "%" + term + "%"
+		q = q.Where("(LOWER(page_key) LIKE ? OR LOWER(title) LIKE ? OR LOWER(path) LIKE ? OR LOWER(kind) LIKE ? OR LOWER(markdown) LIKE ?)", like, like, like, like, like)
+	}
+	var items []models.RepositoryWikiPage
+	if err := q.Find(&items).Error; err != nil {
+		return nil, translateError(err)
+	}
+	results := make([]domaincodebase.RepositoryWikiPageSearchResult, 0, len(items))
+	for _, item := range items {
+		results = append(results, domaincodebase.RepositoryWikiPageSearchResult{
+			RepositoryWikiPage: toWikiPageDomain(item),
+			Similarity:         0,
+		})
+	}
+	return results, nil
+}
+
+func (r *Repo) DeleteWikiPagesByIndexID(ctx context.Context, indexID uint) error {
+	return translateError(r.db.WithContext(ctx).
+		Where("index_id = ?", indexID).
+		Delete(&models.RepositoryWikiPage{}).Error)
+}
+
 // ─── 辅助函数 ─────────────────────────────────────────────────────────────────
+
+func keywordTerms(query string) []string {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
+	if len(fields) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(fields))
+	result := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.Trim(field, " \t\r\n\"'`.,;:!?()[]{}<>")
+		if field == "" || seen[field] {
+			continue
+		}
+		seen[field] = true
+		result = append(result, field)
+		if len(result) >= 6 {
+			break
+		}
+	}
+	return result
+}
 
 func translateError(err error) error {
 	if err == nil {

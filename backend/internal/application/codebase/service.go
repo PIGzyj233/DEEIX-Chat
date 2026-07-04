@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
 	domaincodebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/codebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/embedding"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/llm"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -23,6 +25,7 @@ var (
 	ErrInvalidInput     = errors.New("invalid input")
 	ErrRepoAlreadyBusy  = errors.New("repository is already syncing")
 	ErrBranchNotAllowed = errors.New("branch is not in the allowed list for this repository")
+	ErrWikiPageNotFound = errors.New("repository wiki page not found")
 )
 
 type gitOperations interface {
@@ -31,14 +34,20 @@ type gitOperations interface {
 	LsRemote(ctx context.Context, remoteURL, sshKeyPEM string) (*RemoteRefs, error)
 }
 
+type codebaseRouteResolver interface {
+	ResolveDefaultRoute(ctx context.Context, input channel.ResolveRouteInput) (*channel.ResolvedRoute, error)
+}
+
 // Service 提供代码库 QA 系统的核心业务能力。
 type Service struct {
-	cfg         *config.Runtime
-	repo        repository.CodebaseRepository
-	embedClient *embedding.Client
-	indexer     *Indexer
-	gitClient   gitOperations
-	log         *zap.Logger
+	cfg           *config.Runtime
+	repo          repository.CodebaseRepository
+	embedClient   *embedding.Client
+	indexer       *Indexer
+	gitClient     gitOperations
+	routeResolver codebaseRouteResolver
+	llmClient     llmGenerator
+	log           *zap.Logger
 }
 
 // CreateInput 定义创建代码仓库的输入。
@@ -85,20 +94,41 @@ func NewServiceWithRuntime(
 	embedClient *embedding.Client,
 	log *zap.Logger,
 ) *Service {
+	return NewServiceWithRuntimeAndLLM(runtimeCfg, repo, embedClient, nil, nil, log)
+}
+
+// NewServiceWithRuntimeAndLLM 使用运行时配置和内部文本路由创建服务实例。
+func NewServiceWithRuntimeAndLLM(
+	runtimeCfg *config.Runtime,
+	repo repository.CodebaseRepository,
+	embedClient *embedding.Client,
+	routeResolver codebaseRouteResolver,
+	llmClient *llm.Client,
+	log *zap.Logger,
+) *Service {
+	if log == nil {
+		log = zap.NewNop()
+	}
 	cfg := runtimeCfg.Snapshot()
 	reposDir := cfg.CodebaseReposDir
 	if reposDir == "" {
 		reposDir = filepath.Join(cfg.StorageRootDir, "repos")
 	}
 	gitClient := NewGitClient(reposDir)
-	indexer := NewIndexer(repo, embedClient, gitClient, log)
+	var summarizer WikiSummarizer
+	if routeResolver != nil && llmClient != nil {
+		summarizer = NewLLMWikiSummarizer(routeResolver, llmClient)
+	}
+	indexer := NewIndexerWithWikiSummarizer(repo, embedClient, gitClient, summarizer, log)
 	return &Service{
-		cfg:         runtimeCfg,
-		repo:        repo,
-		embedClient: embedClient,
-		indexer:     indexer,
-		gitClient:   gitClient,
-		log:         log,
+		cfg:           runtimeCfg,
+		repo:          repo,
+		embedClient:   embedClient,
+		indexer:       indexer,
+		gitClient:     gitClient,
+		routeResolver: routeResolver,
+		llmClient:     llmClient,
+		log:           log,
 	}
 }
 
@@ -203,6 +233,7 @@ func (s *Service) DeleteRepository(ctx context.Context, userID uint, publicID st
 	}
 	for _, idx := range indexes {
 		_ = s.repo.DeleteCodeUnitsByIndexID(ctx, idx.ID)
+		_ = s.repo.DeleteWikiPagesByIndexID(ctx, idx.ID)
 		_ = s.repo.DeleteRepositoryIndexByID(ctx, idx.ID)
 	}
 	if err := s.repo.DeleteCodeRepositoryByPublicID(ctx, userID, publicID); err != nil {
@@ -333,10 +364,12 @@ func (s *Service) TriggerIndex(ctx context.Context, userID uint, repoPublicID, b
 
 	now := time.Now()
 	index := &domaincodebase.RepositoryIndex{
-		RepoID:      codeRepo.ID,
-		Branch:      branch,
-		IndexStatus: domaincodebase.IndexStatusPending,
-		StartedAt:   &now,
+		RepoID:         codeRepo.ID,
+		Branch:         branch,
+		IndexStatus:    domaincodebase.IndexStatusPending,
+		WikiStatus:     domaincodebase.IndexStatusPending,
+		SemanticStatus: domaincodebase.IndexStatusPending,
+		StartedAt:      &now,
 	}
 	if err = s.repo.UpsertRepositoryIndex(ctx, index); err != nil {
 		return nil, err
@@ -344,6 +377,55 @@ func (s *Service) TriggerIndex(ctx context.Context, userID uint, repoPublicID, b
 
 	go s.asyncIndex(codeRepo, index)
 	return index, nil
+}
+
+func (s *Service) ListWikiPages(ctx context.Context, userID uint, repoPublicID string, branch string) ([]domaincodebase.RepositoryWikiPage, *domaincodebase.RepositoryIndex, error) {
+	index, err := s.resolveIndex(ctx, userID, repoPublicID, branch)
+	if err != nil {
+		return nil, nil, err
+	}
+	pages, err := s.repo.ListWikiPages(ctx, index.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pages, index, nil
+}
+
+func (s *Service) GetWikiPage(ctx context.Context, userID uint, repoPublicID string, branch string, pageKey string) (*domaincodebase.RepositoryWikiPage, *domaincodebase.RepositoryIndex, error) {
+	index, err := s.resolveIndex(ctx, userID, repoPublicID, branch)
+	if err != nil {
+		return nil, nil, err
+	}
+	page, err := s.repo.GetWikiPage(ctx, index.ID, pageKey)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, nil, ErrWikiPageNotFound
+		}
+		return nil, nil, err
+	}
+	return page, index, nil
+}
+
+func (s *Service) resolveIndex(ctx context.Context, userID uint, repoPublicID string, branch string) (*domaincodebase.RepositoryIndex, error) {
+	codeRepo, err := s.repo.GetCodeRepositoryByPublicID(ctx, userID, repoPublicID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrRepoNotFound
+		}
+		return nil, err
+	}
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		branch = codeRepo.DefaultBranch
+	}
+	idx, err := s.repo.GetRepositoryIndex(ctx, codeRepo.ID, branch)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrIndexNotFound
+		}
+		return nil, err
+	}
+	return idx, nil
 }
 
 // ListIndexes 查询仓库的全部分支索引。
@@ -384,15 +466,28 @@ func (s *Service) GetIndex(ctx context.Context, userID uint, repoPublicID, branc
 //  2. 再在命中文件内检索精确符号单元
 func (s *Service) RetrieveForQuery(ctx context.Context, input domaincodebase.RetrieveCodeInput) (domaincodebase.RetrieveCodeResult, error) {
 	cfg := s.cfg.Snapshot()
-	if !cfg.EmbeddingEnabled || cfg.EmbeddingHost == "" || cfg.RAGModel == "" {
-		return domaincodebase.RetrieveCodeResult{Status: "unavailable", Reason: "embedding_not_configured"}, nil
-	}
 	if strings.TrimSpace(input.Query) == "" {
 		return domaincodebase.RetrieveCodeResult{Status: "empty", Reason: "empty_query"}, nil
 	}
 	topK := input.TopK
 	if topK <= 0 {
 		topK = 8
+	}
+	reason := ""
+	if !cfg.EmbeddingEnabled || cfg.EmbeddingHost == "" || cfg.RAGModel == "" {
+		reason = "embedding_not_configured"
+	} else if index, idxErr := s.repo.GetRepositoryIndexByID(ctx, input.IndexID); idxErr == nil && index.SemanticStatus != "" && index.SemanticStatus != domaincodebase.IndexStatusReady {
+		switch index.SemanticStatus {
+		case domaincodebase.IndexStatusUnavailable:
+			reason = "embedding_not_configured"
+		case domaincodebase.IndexStatusFailed:
+			reason = "semantic_failed"
+		default:
+			reason = "semantic_not_ready"
+		}
+	}
+	if reason != "" {
+		return s.keywordRetrieve(ctx, input, topK, reason)
 	}
 
 	// 向量化查询
@@ -401,6 +496,11 @@ func (s *Service) RetrieveForQuery(ctx context.Context, input domaincodebase.Ret
 		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "embedding_failed"}, err
 	}
 	queryVec := embeddings[0]
+
+	wikiResults, wikiErr := s.repo.SearchWikiPages(ctx, input.IndexID, queryVec, topK)
+	if wikiErr != nil {
+		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "search_failed", Mode: "semantic"}, wikiErr
+	}
 
 	// 阶段一：file_summary 检索
 	summaryResults, err := s.repo.SearchCodeUnitsByType(ctx, input.IndexID, queryVec, domaincodebase.UnitTypeFileSummary, topK)
@@ -430,7 +530,9 @@ func (s *Service) RetrieveForQuery(ctx context.Context, input domaincodebase.Ret
 	}
 
 	if len(finalResults) == 0 {
-		return domaincodebase.RetrieveCodeResult{Status: "empty", Reason: "no_candidates"}, nil
+		if len(wikiResults) == 0 {
+			return domaincodebase.RetrieveCodeResult{Status: "empty", Reason: "no_candidates", Mode: "semantic"}, nil
+		}
 	}
 	// 去重（同一 ID 只保留一次）
 	seen := make(map[uint]bool, len(finalResults))
@@ -442,9 +544,33 @@ func (s *Service) RetrieveForQuery(ctx context.Context, input domaincodebase.Ret
 		}
 	}
 	return domaincodebase.RetrieveCodeResult{
-		Units:  deduped,
-		Status: "hit",
-		Reason: "matched",
+		Mode:      "semantic",
+		WikiPages: wikiResults,
+		Units:     deduped,
+		Status:    "hit",
+		Reason:    "matched",
+	}, nil
+}
+
+func (s *Service) keywordRetrieve(ctx context.Context, input domaincodebase.RetrieveCodeInput, topK int, reason string) (domaincodebase.RetrieveCodeResult, error) {
+	wikiResults, wikiErr := s.repo.KeywordSearchWikiPages(ctx, input.IndexID, input.Query, topK)
+	if wikiErr != nil {
+		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "keyword_search_failed", Mode: "keyword"}, wikiErr
+	}
+	codeResults, codeErr := s.repo.KeywordSearchCodeUnits(ctx, input.IndexID, input.Query, topK)
+	if codeErr != nil {
+		return domaincodebase.RetrieveCodeResult{Status: "error", Reason: "keyword_search_failed", Mode: "keyword"}, codeErr
+	}
+	status := "degraded"
+	if len(wikiResults) == 0 && len(codeResults) == 0 {
+		status = "empty"
+	}
+	return domaincodebase.RetrieveCodeResult{
+		Mode:      "keyword",
+		WikiPages: wikiResults,
+		Units:     codeResults,
+		Status:    status,
+		Reason:    reason,
 	}, nil
 }
 
@@ -495,6 +621,7 @@ func (s *Service) asyncIndex(codeRepo *domaincodebase.CodeRepository, index *dom
 			zap.Error(err),
 		)
 		_ = s.repo.UpdateRepositoryIndexStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, err.Error())
+		_ = s.repo.UpdateRepositoryIndexWikiStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, err.Error())
 		return
 	}
 	s.log.Info("index completed",
