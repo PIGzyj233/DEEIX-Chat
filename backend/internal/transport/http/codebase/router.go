@@ -6,6 +6,7 @@ import "github.com/gin-gonic/gin"
 func (m *Module) RegisterRoutes(authRequired *gin.RouterGroup) {
 	authRequired.GET("/code-repositories", m.Handler.ListRepositories)
 	authRequired.POST("/code-repositories", m.Handler.CreateRepository)
+	authRequired.POST("/code-repositories/preflight", m.Handler.PreflightRepository)
 	authRequired.PATCH("/code-repositories/:id", m.Handler.UpdateRepository)
 	authRequired.DELETE("/code-repositories/:id", m.Handler.DeleteRepository)
 	authRequired.POST("/code-repositories/:id/sync", m.Handler.SyncRepository)

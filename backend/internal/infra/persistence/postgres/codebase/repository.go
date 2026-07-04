@@ -95,12 +95,31 @@ func (r *Repo) UpdateCodeRepositoryByPublicID(ctx context.Context, userID uint, 
 	return r.GetCodeRepositoryByPublicID(ctx, userID, publicID)
 }
 
-func (r *Repo) UpdateCodeRepositorySyncStatus(ctx context.Context, repoID uint, status string, syncErr string) error {
-	updates := map[string]interface{}{
-		"sync_status": status,
-		"sync_error":  syncErr,
+func (r *Repo) BeginCodeRepositorySync(ctx context.Context, repoID uint, phase string, message string) (bool, error) {
+	now := time.Now()
+	result := r.db.WithContext(ctx).Model(&models.CodeRepository{}).
+		Where("id = ? AND sync_status <> ?", repoID, domaincodebase.SyncStatusSyncing).
+		Updates(map[string]interface{}{
+			"sync_status":     domaincodebase.SyncStatusSyncing,
+			"sync_phase":      strings.TrimSpace(phase),
+			"sync_message":    strings.TrimSpace(message),
+			"sync_error":      "",
+			"sync_started_at": now,
+		})
+	if result.Error != nil {
+		return false, translateError(result.Error)
 	}
-	if status == domaincodebase.SyncStatusIdle {
+	return result.RowsAffected > 0, nil
+}
+
+func (r *Repo) UpdateCodeRepositorySyncState(ctx context.Context, repoID uint, status string, phase string, message string, syncErr string, markSynced bool) error {
+	updates := map[string]interface{}{
+		"sync_status":  status,
+		"sync_phase":   strings.TrimSpace(phase),
+		"sync_message": strings.TrimSpace(message),
+		"sync_error":   syncErr,
+	}
+	if markSynced {
 		now := time.Now()
 		updates["last_synced_at"] = now
 	}
@@ -202,8 +221,8 @@ func (r *Repo) UpdateRepositoryIndexStatus(ctx context.Context, indexID uint, st
 
 func (r *Repo) UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fileCount int, unitCount int, commitHash string) error {
 	updates := map[string]interface{}{
-		"file_count":  fileCount,
-		"unit_count":  unitCount,
+		"file_count": fileCount,
+		"unit_count": unitCount,
 	}
 	if commitHash != "" {
 		updates["commit_hash"] = commitHash

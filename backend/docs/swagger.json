@@ -6025,6 +6025,341 @@
                 }
             }
         },
+        "/code-repositories": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "代码仓库列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_transport_http_codebase.RepositoryResponse"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "创建代码仓库",
+                "parameters": [
+                    {
+                        "description": "仓库参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.CreateRepositoryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.RepositoryResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/preflight": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "预检代码仓库远程地址与 SSH 私钥",
+                "parameters": [
+                    {
+                        "description": "预检参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.PreflightRepositoryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.PreflightRepositoryResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "删除代码仓库",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "更新代码仓库元信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "更新参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.UpdateRepositoryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.RepositoryResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}/indexes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "查询仓库的全部分支索引",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/internal_transport_http_codebase.IndexResponse"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "触发分支索引构建",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "分支参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.TriggerIndexRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.IndexResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}/indexes/{branch}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "查询指定分支的索引状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "分支名",
+                        "name": "branch",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.IndexResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}/search": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "代码库语义检索",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "检索参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.SearchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.SearchResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}/sync": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "手动触发仓库同步（git fetch）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/context-artifacts/{id}": {
             "get": {
                 "security": [
@@ -13457,6 +13792,10 @@
                 "upstreamModelName"
             ],
             "properties": {
+                "contextWindowSize": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "kindsJSON": {
                     "type": "string",
                     "maxLength": 1000
@@ -13485,6 +13824,9 @@
                         "active",
                         "inactive"
                     ]
+                },
+                "supportsMultimodal": {
+                    "type": "boolean"
                 },
                 "upstreamModelName": {
                     "type": "string",
@@ -14360,6 +14702,10 @@
                 "cbWindowMin": {
                     "type": "integer"
                 },
+                "contextWindowSize": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "headersJSON": {
                     "type": "string",
                     "maxLength": 10000
@@ -14393,6 +14739,9 @@
                         "active",
                         "inactive"
                     ]
+                },
+                "supportsMultimodal": {
+                    "type": "boolean"
                 },
                 "upstreamModelName": {
                     "type": "string",
@@ -14516,6 +14865,9 @@
                 "circuitUntil": {
                     "type": "string"
                 },
+                "contextWindowSize": {
+                    "type": "integer"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -14557,6 +14909,9 @@
                 },
                 "suggestedProtocol": {
                     "type": "string"
+                },
+                "supportsMultimodal": {
+                    "type": "boolean"
                 },
                 "updatedAt": {
                     "type": "string"
@@ -14746,6 +15101,267 @@
                     "type": "string"
                 },
                 "upstreamModelName": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.CodeUnitResponse": {
+            "type": "object",
+            "properties": {
+                "end_line": {
+                    "type": "integer"
+                },
+                "file_path": {
+                    "type": "string"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "raw_content": {
+                    "type": "string"
+                },
+                "score": {
+                    "type": "number"
+                },
+                "start_line": {
+                    "type": "integer"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "symbol_name": {
+                    "type": "string"
+                },
+                "unit_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.CreateRepositoryRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "remote_url"
+            ],
+            "properties": {
+                "allowed_branches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_branch": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remote_url": {
+                    "type": "string"
+                },
+                "ssh_private_key": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.IndexResponse": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "commit_hash": {
+                    "type": "string"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "model_signature": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "unit_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_transport_http_codebase.PreflightRepositoryRequest": {
+            "type": "object",
+            "required": [
+                "remote_url"
+            ],
+            "properties": {
+                "allowed_branches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_branch": {
+                    "type": "string"
+                },
+                "remote_url": {
+                    "type": "string"
+                },
+                "ssh_private_key": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.PreflightRepositoryResponse": {
+            "type": "object",
+            "properties": {
+                "branches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_branch": {
+                    "type": "string"
+                },
+                "error_code": {
+                    "type": "string"
+                },
+                "error_message": {
+                    "type": "string"
+                },
+                "latency_ms": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "internal_transport_http_codebase.RepositoryResponse": {
+            "type": "object",
+            "properties": {
+                "allowed_branches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "default_branch": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_synced_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remote_url": {
+                    "type": "string"
+                },
+                "sync_error": {
+                    "type": "string"
+                },
+                "sync_message": {
+                    "type": "string"
+                },
+                "sync_phase": {
+                    "type": "string"
+                },
+                "sync_started_at": {
+                    "type": "string"
+                },
+                "sync_status": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.SearchRequest": {
+            "type": "object",
+            "required": [
+                "query"
+            ],
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "query": {
+                    "type": "string"
+                },
+                "top_k": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_transport_http_codebase.SearchResponse": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_transport_http_codebase.CodeUnitResponse"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.TriggerIndexRequest": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.UpdateRepositoryRequest": {
+            "type": "object",
+            "properties": {
+                "allowed_branches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_branch": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 }
             }

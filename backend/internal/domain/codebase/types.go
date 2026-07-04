@@ -31,6 +31,15 @@ const (
 	SyncStatusError   = "error"
 )
 
+// SyncPhase 表示同步任务所处的后端阶段。
+const (
+	SyncPhaseQueued   = "queued"
+	SyncPhaseCloning  = "cloning"
+	SyncPhaseFetching = "fetching"
+	SyncPhaseComplete = "complete"
+	SyncPhaseFailed   = "failed"
+)
+
 // CodeRepository 追踪用户注册的远程 git 仓库。
 type CodeRepository struct {
 	ID              uint
@@ -40,11 +49,14 @@ type CodeRepository struct {
 	Description     string
 	RemoteURL       string
 	LocalPath       string
-	SSHKeyEnc       string   // AES-GCM 加密的 SSH 私钥内容，空字符串表示使用系统默认 SSH 配置
+	SSHKeyEnc       string // AES-GCM 加密的 SSH 私钥内容，空字符串表示使用系统默认 SSH 配置
 	DefaultBranch   string
 	AllowedBranches []string // 允许索引的分支列表；空切片表示不限制
 	SyncStatus      string
+	SyncPhase       string
+	SyncMessage     string
 	SyncError       string
+	SyncStartedAt   *time.Time
 	LastSyncedAt    *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -79,10 +91,10 @@ type CodeUnit struct {
 	StartLine   int
 	EndLine     int
 	Language    string
-	Summary     string  // LLM 生成的摘要，用于向量化；若未启用 LLM 摘要则存储原始代码片段
-	RawContent  string  // 原始代码内容，注入 LLM 上下文时使用
+	Summary     string // LLM 生成的摘要，用于向量化；若未启用 LLM 摘要则存储原始代码片段
+	RawContent  string // 原始代码内容，注入 LLM 上下文时使用
 	TokenCount  int
-	ImportsJSON string  // JSON 数组，记录该单元引用的其他文件路径
+	ImportsJSON string // JSON 数组，记录该单元引用的其他文件路径
 	CreatedAt   time.Time
 }
 
@@ -110,8 +122,8 @@ type RetrieveCodeInput struct {
 
 // RetrieveCodeResult 汇总代码检索结果和诊断信息。
 type RetrieveCodeResult struct {
-	Units      []CodeUnitSearchResult
-	Status     string // hit | empty | low_score | error | unavailable
-	Reason     string
-	Cached     bool
+	Units  []CodeUnitSearchResult
+	Status string // hit | empty | low_score | error | unavailable
+	Reason string
+	Cached bool
 }

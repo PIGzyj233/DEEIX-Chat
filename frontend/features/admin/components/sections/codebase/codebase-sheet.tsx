@@ -3,13 +3,14 @@
 import { useState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { X } from "lucide-react";
+import { CheckCircle2, X, XCircle } from "lucide-react";
 
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
-import { createCodeRepository, updateCodeRepository } from "@/features/admin/api";
+import { createCodeRepository, preflightCodeRepository, updateCodeRepository } from "@/features/admin/api";
 import type {
   CodeRepositoryView,
   CreateCodeRepositoryRequest,
+  PreflightCodeRepositoryResult,
   UpdateCodeRepositoryRequest,
 } from "@/features/admin/api/codebase.types";
 import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
@@ -143,6 +144,8 @@ export function CodebaseSheet({
   const [defaultBranch, setDefaultBranch] = useState("");
   const [allowedBranches, setAllowedBranches] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
+  const [preflightPending, setPreflightPending] = useState(false);
+  const [preflightResult, setPreflightResult] = useState<PreflightCodeRepositoryResult | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -161,8 +164,39 @@ export function CodebaseSheet({
         setDefaultBranch("");
         setAllowedBranches([]);
       }
+      setPreflightResult(null);
     }
   }, [open, mode, target]);
+
+  useEffect(() => {
+    setPreflightResult(null);
+  }, [remoteURL, sshKey, defaultBranch, allowedBranches]);
+
+  async function handlePreflight() {
+    if (mode !== "create" || !remoteURL.trim() || preflightPending) return;
+    setPreflightPending(true);
+    try {
+      const token = await resolveAccessToken();
+      const result = await preflightCodeRepository(token, {
+        remote_url: remoteURL.trim(),
+        ssh_private_key: sshKey.trim() || undefined,
+        default_branch: defaultBranch.trim() || undefined,
+        allowed_branches: allowedBranches.length > 0 ? allowedBranches : undefined,
+      });
+      setPreflightResult(result);
+      if (result.success) {
+        toast.success(t("toast.preflightPassed"));
+      } else {
+        toast.error(t("toast.preflightFailed"), {
+          description: result.errorMessage || result.errorCode,
+        });
+      }
+    } catch (error) {
+      toast.error(t("toast.preflightFailed"), { description: resolveErrorMessage(error) });
+    } finally {
+      setPreflightPending(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -290,6 +324,62 @@ export function CodebaseSheet({
                 disabled={pending}
               />
               <p className="text-xs text-muted-foreground">{t("sheet.sshKeyHint")}</p>
+            </div>
+          ) : null}
+
+          {mode === "create" ? (
+            <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 text-xs text-muted-foreground">
+                  {t("preflight.description")}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 text-xs"
+                  disabled={pending || preflightPending || !remoteURL.trim()}
+                  onClick={() => void handlePreflight()}
+                >
+                  {preflightPending ? (
+                    <SpinnerLabel>{t("preflight.testing")}</SpinnerLabel>
+                  ) : (
+                    t("preflight.action")
+                  )}
+                </Button>
+              </div>
+              {preflightResult ? (
+                <div className="flex items-start gap-2 text-xs">
+                  {preflightResult.success ? (
+                    <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <XCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                  )}
+                  <div className={preflightResult.success ? "text-muted-foreground" : "text-destructive"}>
+                    <div className="font-medium">
+                      {preflightResult.success ? t("preflight.success") : t("preflight.failed")}
+                    </div>
+                    {preflightResult.success ? (
+                      <div className="mt-0.5">
+                        {t("preflight.successDetail", {
+                          branch: preflightResult.defaultBranch || "-",
+                          count: preflightResult.branches.length,
+                        })}
+                        {preflightResult.branches.length > 0 ? (
+                          <span className="ml-1 font-mono">
+                            {preflightResult.branches.slice(0, 5).join(", ")}
+                            {preflightResult.branches.length > 5 ? "…" : ""}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="mt-0.5">
+                        {preflightResult.errorMessage || preflightResult.errorCode}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

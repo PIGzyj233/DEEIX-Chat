@@ -17,6 +17,13 @@
     "syncing": "Syncing",
     "error": "Error"
   },
+  "syncPhase": {
+    "queued": "Queued",
+    "cloning": "Cloning",
+    "fetching": "Fetching",
+    "complete": "Complete",
+    "failed": "Sync failed"
+  },
   "indexStatus": {
     "pending": "Pending",
     "walking": "Walking files",
@@ -75,6 +82,8 @@
     "deleteFailed": "Could not delete repository",
     "syncStarted": "Sync started",
     "syncFailed": "Could not start sync",
+    "preflightPassed": "Preflight passed",
+    "preflightFailed": "Preflight failed",
     "indexTriggered": "Indexing started",
     "indexFailed": "Could not start indexing",
     "indexesLoadFailed": "Failed to load indexes",
@@ -99,6 +108,14 @@
     "allowedBranchesHint": "Only these branches can be indexed. Leave empty to allow all branches.",
     "allowedBranchesPlaceholder": "Type a branch name and press Enter",
     "allowedBranchesEmpty": "No restrictions — all branches are allowed"
+  },
+  "preflight": {
+    "description": "Verify the remote URL, private key, and branch access before saving.",
+    "action": "Preflight",
+    "testing": "Testing…",
+    "success": "Remote repository is reachable",
+    "failed": "Remote repository is not reachable",
+    "successDetail": "Default branch {branch}; found {count} branches."
   },
   "indexesDialog": {
     "title": "Indexes — {name}",

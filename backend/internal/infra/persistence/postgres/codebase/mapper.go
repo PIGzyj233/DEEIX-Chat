@@ -46,7 +46,10 @@ func toRepoModel(d *domaincodebase.CodeRepository) models.CodeRepository {
 		DefaultBranch:       d.DefaultBranch,
 		AllowedBranchesJSON: marshalBranches(d.AllowedBranches),
 		SyncStatus:          d.SyncStatus,
+		SyncPhase:           d.SyncPhase,
+		SyncMessage:         d.SyncMessage,
 		SyncError:           d.SyncError,
+		SyncStartedAt:       d.SyncStartedAt,
 		LastSyncedAt:        d.LastSyncedAt,
 	}
 }
@@ -64,7 +67,10 @@ func toRepoDomain(m models.CodeRepository) domaincodebase.CodeRepository {
 		DefaultBranch:   m.DefaultBranch,
 		AllowedBranches: unmarshalBranches(m.AllowedBranchesJSON),
 		SyncStatus:      m.SyncStatus,
+		SyncPhase:       m.SyncPhase,
+		SyncMessage:     m.SyncMessage,
 		SyncError:       m.SyncError,
+		SyncStartedAt:   m.SyncStartedAt,
 		LastSyncedAt:    m.LastSyncedAt,
 		CreatedAt:       m.CreatedAt,
 		UpdatedAt:       m.UpdatedAt,

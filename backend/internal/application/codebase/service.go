@@ -18,12 +18,18 @@ import (
 )
 
 var (
-	ErrRepoNotFound      = errors.New("code repository not found")
-	ErrIndexNotFound     = errors.New("repository index not found")
-	ErrInvalidInput      = errors.New("invalid input")
-	ErrRepoAlreadyBusy   = errors.New("repository is already being indexed")
-	ErrBranchNotAllowed  = errors.New("branch is not in the allowed list for this repository")
+	ErrRepoNotFound     = errors.New("code repository not found")
+	ErrIndexNotFound    = errors.New("repository index not found")
+	ErrInvalidInput     = errors.New("invalid input")
+	ErrRepoAlreadyBusy  = errors.New("repository is already syncing")
+	ErrBranchNotAllowed = errors.New("branch is not in the allowed list for this repository")
 )
+
+type gitOperations interface {
+	Clone(ctx context.Context, remoteURL, repoPublicID, sshKeyPEM string) (*CloneResult, error)
+	Fetch(ctx context.Context, localPath, sshKeyPEM string) error
+	LsRemote(ctx context.Context, remoteURL, sshKeyPEM string) (*RemoteRefs, error)
+}
 
 // Service 提供代码库 QA 系统的核心业务能力。
 type Service struct {
@@ -31,7 +37,7 @@ type Service struct {
 	repo        repository.CodebaseRepository
 	embedClient *embedding.Client
 	indexer     *Indexer
-	gitClient   *GitClient
+	gitClient   gitOperations
 	log         *zap.Logger
 }
 
@@ -40,9 +46,26 @@ type CreateInput struct {
 	Name            string
 	Description     string
 	RemoteURL       string
-	SSHPrivateKey   string   // 原始 PEM 内容，服务层负责加密后存储
+	SSHPrivateKey   string // 原始 PEM 内容，服务层负责加密后存储
 	DefaultBranch   string
 	AllowedBranches []string // 允许索引的分支列表；空切片表示不限制
+}
+
+type PreflightInput struct {
+	RemoteURL       string
+	SSHPrivateKey   string
+	DefaultBranch   string
+	AllowedBranches []string
+}
+
+type PreflightResult struct {
+	Success       bool
+	Status        string
+	ErrorCode     string
+	ErrorMessage  string
+	LatencyMS     int64
+	DefaultBranch string
+	Branches      []string
 }
 
 // NewService 创建服务实例。
@@ -115,7 +138,10 @@ func (s *Service) CreateRepository(ctx context.Context, userID uint, input Creat
 		SSHKeyEnc:       sshKeyEnc,
 		DefaultBranch:   defaultBranch,
 		AllowedBranches: normalizeBranches(input.AllowedBranches),
-		SyncStatus:      domaincodebase.SyncStatusIdle,
+		SyncStatus:      domaincodebase.SyncStatusSyncing,
+		SyncPhase:       domaincodebase.SyncPhaseQueued,
+		SyncMessage:     "waiting to clone repository",
+		SyncStartedAt:   ptrTime(time.Now()),
 	}
 	if err = s.repo.CreateCodeRepository(ctx, item); err != nil {
 		return nil, err
@@ -226,8 +252,62 @@ func (s *Service) SyncRepository(ctx context.Context, userID uint, publicID stri
 	if codeRepo.SyncStatus == domaincodebase.SyncStatusSyncing {
 		return ErrRepoAlreadyBusy
 	}
+	started, err := s.repo.BeginCodeRepositorySync(ctx, codeRepo.ID, domaincodebase.SyncPhaseQueued, "waiting to fetch repository")
+	if err != nil {
+		return err
+	}
+	if !started {
+		return ErrRepoAlreadyBusy
+	}
 	go s.asyncSync(codeRepo)
 	return nil
+}
+
+func (s *Service) PreflightRepository(ctx context.Context, input PreflightInput) (*PreflightResult, error) {
+	remoteURL := strings.TrimSpace(input.RemoteURL)
+	if remoteURL == "" {
+		return nil, fmt.Errorf("%w: remote_url is required", ErrInvalidInput)
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	refs, err := s.gitClient.LsRemote(ctx, remoteURL, strings.TrimSpace(input.SSHPrivateKey))
+	result := &PreflightResult{
+		LatencyMS: time.Since(start).Milliseconds(),
+	}
+	if err != nil {
+		result.Success = false
+		result.Status = "failed"
+		result.ErrorCode = "git_remote_unreachable"
+		result.ErrorMessage = sanitizeGitError(err)
+		return result, nil
+	}
+	result.DefaultBranch = refs.DefaultBranch
+	result.Branches = refs.Branches
+	branchSet := make(map[string]bool, len(refs.Branches))
+	for _, branch := range refs.Branches {
+		branchSet[branch] = true
+	}
+	requestedDefault := strings.TrimSpace(input.DefaultBranch)
+	if requestedDefault != "" && !branchSet[requestedDefault] {
+		result.Success = false
+		result.Status = "failed"
+		result.ErrorCode = "default_branch_not_found"
+		result.ErrorMessage = "default branch was not found on the remote repository"
+		return result, nil
+	}
+	for _, branch := range normalizeBranches(input.AllowedBranches) {
+		if !branchSet[branch] {
+			result.Success = false
+			result.Status = "failed"
+			result.ErrorCode = "allowed_branch_not_found"
+			result.ErrorMessage = "one or more allowed branches were not found on the remote repository"
+			return result, nil
+		}
+	}
+	result.Success = true
+	result.Status = "success"
+	return result, nil
 }
 
 // ─── 索引管理 ─────────────────────────────────────────────────────────────────
@@ -377,16 +457,17 @@ func (s *Service) asyncClone(repoID uint, remoteURL, publicID, sshKeyEnc string)
 	sshKeyPEM, err := decryptSSHKey(sshKeyEnc, cfg.DataEncryptionKey)
 	if err != nil {
 		s.log.Error("decrypt ssh key for clone", zap.Error(err))
+		_ = s.repo.UpdateCodeRepositorySyncState(ctx, repoID, domaincodebase.SyncStatusError, domaincodebase.SyncPhaseFailed, "repository clone failed", "decrypt ssh key failed", false)
 		return
 	}
-	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusSyncing, "")
+	_ = s.repo.UpdateCodeRepositorySyncState(ctx, repoID, domaincodebase.SyncStatusSyncing, domaincodebase.SyncPhaseCloning, "cloning repository", "", false)
 	_, err = s.gitClient.Clone(ctx, remoteURL, publicID, sshKeyPEM)
 	if err != nil {
 		s.log.Warn("async clone failed", zap.Uint("repo_id", repoID), zap.Error(err))
-		_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusError, err.Error())
+		_ = s.repo.UpdateCodeRepositorySyncState(ctx, repoID, domaincodebase.SyncStatusError, domaincodebase.SyncPhaseFailed, "repository clone failed", sanitizeGitError(err), false)
 		return
 	}
-	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, repoID, domaincodebase.SyncStatusIdle, "")
+	_ = s.repo.UpdateCodeRepositorySyncState(ctx, repoID, domaincodebase.SyncStatusIdle, domaincodebase.SyncPhaseComplete, "repository clone completed", "", true)
 }
 
 func (s *Service) asyncSync(codeRepo *domaincodebase.CodeRepository) {
@@ -394,12 +475,12 @@ func (s *Service) asyncSync(codeRepo *domaincodebase.CodeRepository) {
 	defer cancel()
 	cfg := s.cfg.Snapshot()
 	sshKeyPEM, _ := decryptSSHKey(codeRepo.SSHKeyEnc, cfg.DataEncryptionKey)
-	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusSyncing, "")
+	_ = s.repo.UpdateCodeRepositorySyncState(ctx, codeRepo.ID, domaincodebase.SyncStatusSyncing, domaincodebase.SyncPhaseFetching, "fetching remote changes", "", false)
 	if err := s.gitClient.Fetch(ctx, codeRepo.LocalPath, sshKeyPEM); err != nil {
-		_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusError, err.Error())
+		_ = s.repo.UpdateCodeRepositorySyncState(ctx, codeRepo.ID, domaincodebase.SyncStatusError, domaincodebase.SyncPhaseFailed, "repository fetch failed", sanitizeGitError(err), false)
 		return
 	}
-	_ = s.repo.UpdateCodeRepositorySyncStatus(ctx, codeRepo.ID, domaincodebase.SyncStatusIdle, "")
+	_ = s.repo.UpdateCodeRepositorySyncState(ctx, codeRepo.ID, domaincodebase.SyncStatusIdle, domaincodebase.SyncPhaseComplete, "repository fetch completed", "", true)
 }
 
 func (s *Service) asyncIndex(codeRepo *domaincodebase.CodeRepository, index *domaincodebase.RepositoryIndex) {
@@ -462,4 +543,32 @@ func normalizeBranches(branches []string) []string {
 
 func normalizePublicID(raw string) string {
 	return strings.ReplaceAll(raw, "-", "")[:32]
+}
+
+func ptrTime(v time.Time) *time.Time {
+	return &v
+}
+
+func sanitizeGitError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	lines := strings.Split(msg, "\n")
+	cleaned := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.Contains(line, "GIT_SSH_COMMAND=") {
+			continue
+		}
+		cleaned = append(cleaned, line)
+	}
+	if len(cleaned) == 0 {
+		return "git command failed"
+	}
+	msg = strings.Join(cleaned, "\n")
+	if len(msg) > 500 {
+		return msg[:500]
+	}
+	return msg
 }

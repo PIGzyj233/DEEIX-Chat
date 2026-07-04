@@ -5,18 +5,21 @@ import "time"
 // CodeRepository 存储用户注册的代码仓库元信息。
 type CodeRepository struct {
 	BaseModel
-	UserID        uint       `gorm:"not null;index:idx_code_repositories_user_id;comment:用户ID"`
-	PublicID      string     `gorm:"size:32;not null;default:'';uniqueIndex:idx_code_repositories_public_id;comment:公开仓库ID"`
-	Name          string     `gorm:"size:128;not null;default:'';comment:仓库名称"`
-	Description   string     `gorm:"size:512;not null;default:'';comment:仓库描述"`
-	RemoteURL     string     `gorm:"size:512;not null;default:'';comment:远程仓库URL"`
-	LocalPath     string     `gorm:"size:512;not null;default:'';comment:本地克隆路径"`
-	SSHKeyEnc     string     `gorm:"type:text;not null;default:'';comment:AES-GCM加密的SSH私钥"`
-	DefaultBranch      string     `gorm:"size:255;not null;default:'main';comment:默认分支名"`
-	AllowedBranchesJSON string    `gorm:"type:text;not null;default:'[]';comment:允许索引的分支列表（JSON数组），空数组表示不限制"`
-	SyncStatus          string    `gorm:"size:32;not null;default:'idle';index:idx_code_repositories_sync_status;comment:同步状态(idle/syncing/error)"`
-	SyncError     string     `gorm:"size:512;not null;default:'';comment:最近同步错误信息"`
-	LastSyncedAt  *time.Time `gorm:"comment:最近同步时间"`
+	UserID              uint       `gorm:"not null;index:idx_code_repositories_user_id;comment:用户ID"`
+	PublicID            string     `gorm:"size:32;not null;default:'';uniqueIndex:idx_code_repositories_public_id;comment:公开仓库ID"`
+	Name                string     `gorm:"size:128;not null;default:'';comment:仓库名称"`
+	Description         string     `gorm:"size:512;not null;default:'';comment:仓库描述"`
+	RemoteURL           string     `gorm:"size:512;not null;default:'';comment:远程仓库URL"`
+	LocalPath           string     `gorm:"size:512;not null;default:'';comment:本地克隆路径"`
+	SSHKeyEnc           string     `gorm:"type:text;not null;default:'';comment:AES-GCM加密的SSH私钥"`
+	DefaultBranch       string     `gorm:"size:255;not null;default:'main';comment:默认分支名"`
+	AllowedBranchesJSON string     `gorm:"type:text;not null;default:'[]';comment:允许索引的分支列表（JSON数组），空数组表示不限制"`
+	SyncStatus          string     `gorm:"size:32;not null;default:'idle';index:idx_code_repositories_sync_status;comment:同步状态(idle/syncing/error)"`
+	SyncPhase           string     `gorm:"size:32;not null;default:'';comment:同步阶段(queued/cloning/fetching/complete/failed)"`
+	SyncMessage         string     `gorm:"size:255;not null;default:'';comment:同步阶段说明"`
+	SyncError           string     `gorm:"size:512;not null;default:'';comment:最近同步错误信息"`
+	SyncStartedAt       *time.Time `gorm:"comment:最近同步开始时间"`
+	LastSyncedAt        *time.Time `gorm:"comment:最近同步时间"`
 }
 
 // TableName 指定表名。

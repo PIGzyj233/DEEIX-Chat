@@ -15,6 +15,11 @@ type GitClient struct {
 	baseDir string // 所有仓库克隆的根目录，如 ./data/repos
 }
 
+type RemoteRefs struct {
+	DefaultBranch string
+	Branches      []string
+}
+
 // NewGitClient 创建 GitClient。baseDir 是服务端存储克隆的根目录。
 func NewGitClient(baseDir string) *GitClient {
 	return &GitClient{baseDir: baseDir}
@@ -58,6 +63,22 @@ func (g *GitClient) Fetch(ctx context.Context, localPath, sshKeyPEM string) erro
 		return fmt.Errorf("git fetch: %w", err)
 	}
 	return nil
+}
+
+// LsRemote 读取远端 HEAD 与分支列表，用于不落库、不克隆的连通性预检。
+func (g *GitClient) LsRemote(ctx context.Context, remoteURL, sshKeyPEM string) (*RemoteRefs, error) {
+	if err := os.MkdirAll(g.baseDir, 0o755); err != nil {
+		return nil, fmt.Errorf("git: mkdir baseDir: %w", err)
+	}
+	out, err := g.outputGit(ctx, g.baseDir, sshKeyPEM, "ls-remote", "--symref", remoteURL, "HEAD", "refs/heads/*")
+	if err != nil {
+		return nil, fmt.Errorf("git ls-remote: %w", err)
+	}
+	refs, err := parseLsRemoteOutput(string(out))
+	if err != nil {
+		return nil, err
+	}
+	return refs, nil
 }
 
 // Checkout 将工作树切换到指定分支并 reset --hard 到远端。
@@ -174,4 +195,36 @@ func writeTempSSHKey(pemContent string) (string, error) {
 	}
 	_ = f.Close()
 	return f.Name(), nil
+}
+
+func parseLsRemoteOutput(raw string) (*RemoteRefs, error) {
+	var defaultBranch string
+	seen := make(map[string]bool)
+	branches := make([]string, 0)
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) != 2 {
+			continue
+		}
+		if strings.HasPrefix(parts[0], "ref: ") && parts[1] == "HEAD" {
+			defaultBranch = strings.TrimPrefix(strings.TrimSpace(parts[0]), "ref: refs/heads/")
+			continue
+		}
+		ref := strings.TrimPrefix(parts[1], "refs/heads/")
+		if ref != parts[1] && ref != "" && !seen[ref] {
+			seen[ref] = true
+			branches = append(branches, ref)
+		}
+	}
+	if len(branches) == 0 {
+		return nil, fmt.Errorf("git ls-remote: no remote branches found")
+	}
+	if defaultBranch == "" {
+		defaultBranch = branches[0]
+	}
+	return &RemoteRefs{DefaultBranch: defaultBranch, Branches: branches}, nil
 }

@@ -2601,6 +2601,9 @@ definitions:
     type: object
   internal_transport_http_channel.ImportUpstreamModelItemRequest:
     properties:
+      contextWindowSize:
+        minimum: 0
+        type: integer
       kindsJSON:
         maxLength: 1000
         type: string
@@ -2622,6 +2625,8 @@ definitions:
         - active
         - inactive
         type: string
+      supportsMultimodal:
+        type: boolean
       upstreamModelName:
         maxLength: 128
         minLength: 1
@@ -3207,6 +3212,9 @@ definitions:
         type: integer
       cbWindowMin:
         type: integer
+      contextWindowSize:
+        minimum: 0
+        type: integer
       headersJSON:
         maxLength: 10000
         type: string
@@ -3232,6 +3240,8 @@ definitions:
         - active
         - inactive
         type: string
+      supportsMultimodal:
+        type: boolean
       upstreamModelName:
         maxLength: 128
         minLength: 1
@@ -3314,6 +3324,8 @@ definitions:
         type: boolean
       circuitUntil:
         type: string
+      contextWindowSize:
+        type: integer
       createdAt:
         type: string
       headersJSON:
@@ -3342,6 +3354,8 @@ definitions:
         type: string
       suggestedProtocol:
         type: string
+      supportsMultimodal:
+        type: boolean
       updatedAt:
         type: string
       upstreamID:
@@ -3466,6 +3480,177 @@ definitions:
       suggestedProtocol:
         type: string
       upstreamModelName:
+        type: string
+    type: object
+  internal_transport_http_codebase.CodeUnitResponse:
+    properties:
+      end_line:
+        type: integer
+      file_path:
+        type: string
+      language:
+        type: string
+      raw_content:
+        type: string
+      score:
+        type: number
+      start_line:
+        type: integer
+      summary:
+        type: string
+      symbol_name:
+        type: string
+      unit_type:
+        type: string
+    type: object
+  internal_transport_http_codebase.CreateRepositoryRequest:
+    properties:
+      allowed_branches:
+        items:
+          type: string
+        type: array
+      default_branch:
+        type: string
+      description:
+        type: string
+      name:
+        type: string
+      remote_url:
+        type: string
+      ssh_private_key:
+        type: string
+    required:
+    - name
+    - remote_url
+    type: object
+  internal_transport_http_codebase.IndexResponse:
+    properties:
+      branch:
+        type: string
+      commit_hash:
+        type: string
+      completed_at:
+        type: string
+      error:
+        type: string
+      file_count:
+        type: integer
+      id:
+        type: integer
+      model_signature:
+        type: string
+      started_at:
+        type: string
+      status:
+        type: string
+      unit_count:
+        type: integer
+    type: object
+  internal_transport_http_codebase.PreflightRepositoryRequest:
+    properties:
+      allowed_branches:
+        items:
+          type: string
+        type: array
+      default_branch:
+        type: string
+      remote_url:
+        type: string
+      ssh_private_key:
+        type: string
+    required:
+    - remote_url
+    type: object
+  internal_transport_http_codebase.PreflightRepositoryResponse:
+    properties:
+      branches:
+        items:
+          type: string
+        type: array
+      default_branch:
+        type: string
+      error_code:
+        type: string
+      error_message:
+        type: string
+      latency_ms:
+        type: integer
+      status:
+        type: string
+      success:
+        type: boolean
+    type: object
+  internal_transport_http_codebase.RepositoryResponse:
+    properties:
+      allowed_branches:
+        items:
+          type: string
+        type: array
+      created_at:
+        type: string
+      default_branch:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      last_synced_at:
+        type: string
+      name:
+        type: string
+      remote_url:
+        type: string
+      sync_error:
+        type: string
+      sync_message:
+        type: string
+      sync_phase:
+        type: string
+      sync_started_at:
+        type: string
+      sync_status:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  internal_transport_http_codebase.SearchRequest:
+    properties:
+      branch:
+        type: string
+      query:
+        type: string
+      top_k:
+        type: integer
+    required:
+    - query
+    type: object
+  internal_transport_http_codebase.SearchResponse:
+    properties:
+      reason:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/internal_transport_http_codebase.CodeUnitResponse'
+        type: array
+      status:
+        type: string
+    type: object
+  internal_transport_http_codebase.TriggerIndexRequest:
+    properties:
+      branch:
+        type: string
+    type: object
+  internal_transport_http_codebase.UpdateRepositoryRequest:
+    properties:
+      allowed_branches:
+        items:
+          type: string
+        type: array
+      default_branch:
+        type: string
+      description:
+        type: string
+      name:
         type: string
     type: object
   internal_transport_http_conversation.BatchSetConversationProjectRequest:
@@ -4895,7 +5080,7 @@ info:
   contact: {}
   description: DEEIX Chat 后端 API 文档
   title: DEEIX Chat API
-  version: "0.3.0"
+  version: 0.3.0
 paths:
   /admin/announcements:
     get:
@@ -8714,6 +8899,210 @@ paths:
       summary: 查询月度用量
       tags:
       - billing
+  /code-repositories:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_transport_http_codebase.RepositoryResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: 代码仓库列表
+      tags:
+      - codebase
+    post:
+      parameters:
+      - description: 仓库参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_transport_http_codebase.CreateRepositoryRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.RepositoryResponse'
+      security:
+      - BearerAuth: []
+      summary: 创建代码仓库
+      tags:
+      - codebase
+  /code-repositories/{id}:
+    delete:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 删除代码仓库
+      tags:
+      - codebase
+    patch:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 更新参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_transport_http_codebase.UpdateRepositoryRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.RepositoryResponse'
+      security:
+      - BearerAuth: []
+      summary: 更新代码仓库元信息
+      tags:
+      - codebase
+  /code-repositories/{id}/indexes:
+    get:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_transport_http_codebase.IndexResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: 查询仓库的全部分支索引
+      tags:
+      - codebase
+    post:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 分支参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_transport_http_codebase.TriggerIndexRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.IndexResponse'
+      security:
+      - BearerAuth: []
+      summary: 触发分支索引构建
+      tags:
+      - codebase
+  /code-repositories/{id}/indexes/{branch}:
+    get:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 分支名
+        in: path
+        name: branch
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.IndexResponse'
+      security:
+      - BearerAuth: []
+      summary: 查询指定分支的索引状态
+      tags:
+      - codebase
+  /code-repositories/{id}/search:
+    post:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 检索参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_transport_http_codebase.SearchRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.SearchResponse'
+      security:
+      - BearerAuth: []
+      summary: 代码库语义检索
+      tags:
+      - codebase
+  /code-repositories/{id}/sync:
+    post:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 手动触发仓库同步（git fetch）
+      tags:
+      - codebase
+  /code-repositories/preflight:
+    post:
+      parameters:
+      - description: 预检参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_transport_http_codebase.PreflightRepositoryRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.PreflightRepositoryResponse'
+      security:
+      - BearerAuth: []
+      summary: 预检代码仓库远程地址与 SSH 私钥
+      tags:
+      - codebase
   /context-artifacts/{id}:
     get:
       consumes:

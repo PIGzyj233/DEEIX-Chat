@@ -14,7 +14,8 @@ type CodebaseRepository interface {
 	ListCodeRepositories(ctx context.Context, userID uint, offset, limit int) ([]domaincodebase.CodeRepository, int64, error)
 	GetCodeRepositoryByPublicID(ctx context.Context, userID uint, publicID string) (*domaincodebase.CodeRepository, error)
 	UpdateCodeRepositoryByPublicID(ctx context.Context, userID uint, publicID string, patch domaincodebase.CodeRepositoryPatch) (*domaincodebase.CodeRepository, error)
-	UpdateCodeRepositorySyncStatus(ctx context.Context, repoID uint, status string, syncErr string) error
+	BeginCodeRepositorySync(ctx context.Context, repoID uint, phase string, message string) (bool, error)
+	UpdateCodeRepositorySyncState(ctx context.Context, repoID uint, status string, phase string, message string, syncErr string, markSynced bool) error
 	DeleteCodeRepositoryByPublicID(ctx context.Context, userID uint, publicID string) error
 
 	// ── 索引 CRUD ──

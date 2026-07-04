@@ -47,7 +47,7 @@ type UseAdminCodebaseState = {
   indexesOpen: boolean;
   searchTarget: CodeRepositoryView | null;
   searchOpen: boolean;
-  load: () => Promise<void>;
+  load: (options?: { silent?: boolean }) => Promise<void>;
   handleOpenCreate: () => void;
   closeSheet: () => void;
   handleEdit: (item: CodeRepositoryView) => void;
@@ -87,6 +87,7 @@ export function useAdminCodebase(): UseAdminCodebaseState {
   const [searchOpen, setSearchOpen] = React.useState(false);
 
   const requestSeqRef = React.useRef(0);
+  const pollingSinceRef = React.useRef<Map<string, number>>(new Map());
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
@@ -97,9 +98,11 @@ export function useAdminCodebase(): UseAdminCodebaseState {
     setPageState(1);
   }, [debouncedQuery, sortValue]);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (options: { silent?: boolean } = {}) => {
     const seq = ++requestSeqRef.current;
-    setLoading(true);
+    if (!options.silent) {
+      setLoading(true);
+    }
     try {
       const token = await resolveAccessToken();
       const result = await listCodeRepositories(token, { page, pageSize });
@@ -118,15 +121,40 @@ export function useAdminCodebase(): UseAdminCodebaseState {
         setTotal(result.total);
       });
     } catch {
-      toast.error(t("loadFailed"));
+      if (!options.silent) {
+        toast.error(t("loadFailed"));
+      }
     } finally {
-      if (seq === requestSeqRef.current) setLoading(false);
+      if (seq === requestSeqRef.current && !options.silent) setLoading(false);
     }
   }, [debouncedQuery, page, pageSize, t]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  React.useEffect(() => {
+    const now = Date.now();
+    let shouldPoll = false;
+    for (const item of items) {
+      if (item.syncStatus === "syncing") {
+        if (!pollingSinceRef.current.has(item.id)) {
+          pollingSinceRef.current.set(item.id, now);
+        }
+        const startedAt = pollingSinceRef.current.get(item.id) ?? now;
+        if (now - startedAt < 10 * 60 * 1000) {
+          shouldPoll = true;
+        }
+      } else {
+        pollingSinceRef.current.delete(item.id);
+      }
+    }
+    if (!shouldPoll) return;
+    const timer = window.setTimeout(() => {
+      void load({ silent: true });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [items, load]);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, pageCount);
@@ -154,7 +182,7 @@ export function useAdminCodebase(): UseAdminCodebaseState {
       const token = await resolveAccessToken();
       await syncCodeRepository(token, item.id);
       toast.success(t("syncStarted"));
-      void load();
+      await load({ silent: true });
     } catch (error) {
       toast.error(t("syncFailed"), { description: resolveErrorMessage(error) });
     } finally {

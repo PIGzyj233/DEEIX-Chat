@@ -17,6 +17,13 @@
     "syncing": "同步中",
     "error": "错误"
   },
+  "syncPhase": {
+    "queued": "等待执行",
+    "cloning": "正在克隆",
+    "fetching": "正在拉取",
+    "complete": "已完成",
+    "failed": "同步失败"
+  },
   "indexStatus": {
     "pending": "等待中",
     "walking": "遍历文件",
@@ -75,6 +82,8 @@
     "deleteFailed": "无法删除仓库",
     "syncStarted": "同步已启动",
     "syncFailed": "无法启动同步",
+    "preflightPassed": "预检通过",
+    "preflightFailed": "预检失败",
     "indexTriggered": "索引已启动",
     "indexFailed": "无法启动索引",
     "indexesLoadFailed": "加载索引列表失败",
@@ -99,6 +108,14 @@
     "allowedBranchesHint": "只有列表中的分支才能被索引。留空则允许所有分支。",
     "allowedBranchesPlaceholder": "输入分支名后按 Enter 添加",
     "allowedBranchesEmpty": "无限制 — 允许所有分支"
+  },
+  "preflight": {
+    "description": "保存前验证远程地址、私钥和分支是否可访问。",
+    "action": "预检",
+    "testing": "预检中…",
+    "success": "远程仓库可访问",
+    "failed": "远程仓库不可访问",
+    "successDetail": "默认分支 {branch}，发现 {count} 个分支。"
   },
   "indexesDialog": {
     "title": "索引 — {name}",

@@ -43,6 +43,13 @@ type CreateRepositoryRequest struct {
 	AllowedBranches []string `json:"allowed_branches"`
 }
 
+type PreflightRepositoryRequest struct {
+	RemoteURL       string   `json:"remote_url" binding:"required"`
+	SSHPrivateKey   string   `json:"ssh_private_key"`
+	DefaultBranch   string   `json:"default_branch"`
+	AllowedBranches []string `json:"allowed_branches"`
+}
+
 type UpdateRepositoryRequest struct {
 	Name            *string   `json:"name"`
 	Description     *string   `json:"description"`
@@ -55,9 +62,9 @@ type TriggerIndexRequest struct {
 }
 
 type SearchRequest struct {
-	Query   string `json:"query" binding:"required"`
-	Branch  string `json:"branch"`
-	TopK    int    `json:"top_k"`
+	Query  string `json:"query" binding:"required"`
+	Branch string `json:"branch"`
+	TopK   int    `json:"top_k"`
 }
 
 type RepositoryResponse struct {
@@ -68,9 +75,23 @@ type RepositoryResponse struct {
 	DefaultBranch   string   `json:"default_branch"`
 	AllowedBranches []string `json:"allowed_branches"`
 	SyncStatus      string   `json:"sync_status"`
+	SyncPhase       string   `json:"sync_phase,omitempty"`
+	SyncMessage     string   `json:"sync_message,omitempty"`
 	SyncError       string   `json:"sync_error,omitempty"`
+	SyncStartedAt   *string  `json:"sync_started_at,omitempty"`
 	LastSyncedAt    *string  `json:"last_synced_at,omitempty"`
 	CreatedAt       string   `json:"created_at"`
+	UpdatedAt       string   `json:"updated_at"`
+}
+
+type PreflightRepositoryResponse struct {
+	Success       bool     `json:"success"`
+	Status        string   `json:"status"`
+	ErrorCode     string   `json:"error_code,omitempty"`
+	ErrorMessage  string   `json:"error_message,omitempty"`
+	LatencyMS     int64    `json:"latency_ms"`
+	DefaultBranch string   `json:"default_branch,omitempty"`
+	Branches      []string `json:"branches"`
 }
 
 type IndexResponse struct {
@@ -160,6 +181,48 @@ func (h *Handler) CreateRepository(c *gin.Context) {
 	response.Success(c, toRepositoryResponse(item))
 }
 
+// PreflightRepository godoc
+// @Summary 预检代码仓库远程地址与 SSH 私钥
+// @Tags codebase
+// @Security BearerAuth
+// @Param body body PreflightRepositoryRequest true "预检参数"
+// @Success 200 {object} PreflightRepositoryResponse
+// @Router /code-repositories/preflight [post]
+func (h *Handler) PreflightRepository(c *gin.Context) {
+	var req PreflightRepositoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.InvalidRequestBody(c, err)
+		return
+	}
+	result, err := h.service.PreflightRepository(c.Request.Context(), appcodebase.PreflightInput{
+		RemoteURL:       req.RemoteURL,
+		SSHPrivateKey:   req.SSHPrivateKey,
+		DefaultBranch:   req.DefaultBranch,
+		AllowedBranches: req.AllowedBranches,
+	})
+	if err != nil {
+		if errors.Is(err, appcodebase.ErrInvalidInput) {
+			response.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, "preflight repository failed")
+		return
+	}
+	branches := result.Branches
+	if branches == nil {
+		branches = []string{}
+	}
+	response.Success(c, PreflightRepositoryResponse{
+		Success:       result.Success,
+		Status:        result.Status,
+		ErrorCode:     result.ErrorCode,
+		ErrorMessage:  result.ErrorMessage,
+		LatencyMS:     result.LatencyMS,
+		DefaultBranch: result.DefaultBranch,
+		Branches:      branches,
+	})
+}
+
 // UpdateRepository godoc
 // @Summary 更新代码仓库元信息
 // @Tags codebase
@@ -229,7 +292,7 @@ func (h *Handler) SyncRepository(c *gin.Context) {
 		case errors.Is(err, appcodebase.ErrRepoNotFound):
 			response.Error(c, http.StatusNotFound, "repository not found")
 		case errors.Is(err, appcodebase.ErrRepoAlreadyBusy):
-			response.Error(c, http.StatusConflict, "repository is already syncing")
+			response.ErrorWithCode(c, http.StatusConflict, "codebase.repository_syncing", "repository is already syncing")
 		default:
 			response.Error(c, http.StatusInternalServerError, "sync failed")
 		}
@@ -393,8 +456,15 @@ func toRepositoryResponse(item *domaincodebase.CodeRepository) RepositoryRespons
 		DefaultBranch:   item.DefaultBranch,
 		AllowedBranches: allowedBranches,
 		SyncStatus:      item.SyncStatus,
+		SyncPhase:       item.SyncPhase,
+		SyncMessage:     item.SyncMessage,
 		SyncError:       item.SyncError,
 		CreatedAt:       item.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		UpdatedAt:       item.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+	if item.SyncStartedAt != nil {
+		s := item.SyncStartedAt.UTC().Format("2006-01-02T15:04:05Z")
+		r.SyncStartedAt = &s
 	}
 	if item.LastSyncedAt != nil {
 		s := item.LastSyncedAt.UTC().Format("2006-01-02T15:04:05Z")

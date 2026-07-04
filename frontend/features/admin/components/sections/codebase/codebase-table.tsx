@@ -34,7 +34,7 @@ import {
   Layers,
   Trash2,
 } from "lucide-react";
-import type { CodeRepositoryView, CodebaseSyncStatus } from "@/features/admin/api/codebase.types";
+import type { CodeRepositoryView, CodebaseSyncPhase, CodebaseSyncStatus } from "@/features/admin/api/codebase.types";
 
 function formatRelativeTime(value: string, locale: string): string {
   if (!value) return "-";
@@ -57,6 +57,13 @@ function SyncStatusBadge({ status }: { status: CodebaseSyncStatus }) {
     error: "destructive",
   };
   return <Badge variant={variantMap[status]}>{t(status)}</Badge>;
+}
+
+function SyncPhaseText({ phase, message }: { phase: CodebaseSyncPhase; message: string }) {
+  const t = useTranslations("adminCodebase.syncPhase");
+  if (!phase && !message) return null;
+  const label = message || t(phase as "queued" | "cloning" | "fetching" | "complete" | "failed");
+  return <div className="mt-1 max-w-[160px] truncate text-[11px] text-muted-foreground" title={label}>{label}</div>;
 }
 
 type CodebaseTableProps = {
@@ -90,7 +97,7 @@ export function CodebaseTable({
           <TableHead className="w-[180px]">{t("table.name")}</TableHead>
           <TableHead>{t("table.url")}</TableHead>
           <TableHead className="w-[120px]">{t("table.branch")}</TableHead>
-          <TableHead className="w-[100px]">{t("table.syncStatus")}</TableHead>
+          <TableHead className="w-[170px]">{t("table.syncStatus")}</TableHead>
           <TableHead className="w-[150px]">{t("table.updatedAt")}</TableHead>
           <TableHead className="w-[60px]">{t("table.actions")}</TableHead>
         </TableRow>
@@ -131,6 +138,7 @@ export function CodebaseTable({
 
                 <TableCell>
                   <SyncStatusBadge status={item.syncStatus} />
+                  <SyncPhaseText phase={item.syncPhase} message={item.syncMessage} />
                   {item.syncError ? (
                     <Tooltip>
                       <TooltipTrigger asChild>
