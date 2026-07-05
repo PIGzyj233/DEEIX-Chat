@@ -8,6 +8,7 @@ import type { ChatAreaMessage, ImageLoadingAspectRatio } from "@/features/chat/t
 import type {
   ChatModelOption,
   PendingAttachment,
+  PendingCodeContextReference,
   PendingExchange,
 } from "@/features/chat/types/chat-runtime";
 import type { ChatSubmitBlockReason } from "@/features/chat/model/chat-task";
@@ -16,6 +17,7 @@ import {
   resolveDefaultSubmissionParentMessage,
   resolvePersistedPublicID,
   toPendingAttachments,
+  toPendingContextReferences,
   toPendingProcessTrace,
 } from "@/features/chat/model/message-submit";
 import {
@@ -130,6 +132,7 @@ type QueuedChatSubmission = {
   id: string;
   content: string;
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   platformModelName: string;
   options: ConversationOptions;
   selectedToolIDs: number[];
@@ -265,6 +268,7 @@ export function useChatMessageSubmit({
   options,
   draft,
   attachments,
+  contextReferences,
   maxFilesPerMessage,
   uploading,
   restoreDraftOnFailure,
@@ -275,6 +279,7 @@ export function useChatMessageSubmit({
   replaceMessage,
   setDraft,
   setAttachments,
+  setContextReferences,
   releaseAttachments,
   pendingExchange,
   setPendingExchange,
@@ -306,6 +311,7 @@ export function useChatMessageSubmit({
   options: ConversationOptions;
   draft: string;
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   maxFilesPerMessage: number;
   uploading: boolean;
   restoreDraftOnFailure: boolean;
@@ -316,6 +322,7 @@ export function useChatMessageSubmit({
   replaceMessage: (message: MessageDTO) => void;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   setAttachments: React.Dispatch<React.SetStateAction<PendingAttachment[]>>;
+  setContextReferences: React.Dispatch<React.SetStateAction<PendingCodeContextReference[]>>;
   releaseAttachments: (items: PendingAttachment[]) => void;
   pendingExchange: PendingExchange | null;
   setPendingExchange: React.Dispatch<React.SetStateAction<PendingExchange | null>>;
@@ -441,6 +448,7 @@ export function useChatMessageSubmit({
     async ({
       content,
       currentAttachments,
+      currentContextReferences,
       resetComposer,
       parentMessagePublicID,
       sourceMessagePublicID,
@@ -449,6 +457,7 @@ export function useChatMessageSubmit({
     }: {
       content: string;
       currentAttachments: PendingAttachment[];
+      currentContextReferences: PendingCodeContextReference[];
       resetComposer: boolean;
       parentMessagePublicID?: string | null;
       sourceMessagePublicID?: string | null;
@@ -462,8 +471,9 @@ export function useChatMessageSubmit({
       const requestSelectedSkills = queuedSubmission?.selectedSkills ?? selectedSkills;
       const requestHTMLVisualPromptEnabled = queuedSubmission?.htmlVisualPromptEnabled ?? htmlVisualPromptEnabled;
       const requestHTMLVisualColorMode = queuedSubmission?.htmlVisualColorMode ?? htmlVisualColorMode;
+      const effectiveContextReferences = queuedSubmission?.contextReferences ?? currentContextReferences;
       const selectedModel = modelOptions.find((item) => item.platformModelName === requestPlatformModelName) ?? null;
-      if ((!content && currentAttachments.length === 0) || uploading || activeStreamRef.current) {
+      if ((!content && currentAttachments.length === 0 && effectiveContextReferences.length === 0) || uploading || activeStreamRef.current) {
         return false;
       }
       const effectiveAttachments =
@@ -523,6 +533,7 @@ export function useChatMessageSubmit({
       if (resetComposer) {
         setDraft("");
         setAttachments([]);
+        setContextReferences([]);
       }
       startStream(exchangeKey);
       setPendingExchange({
@@ -538,6 +549,7 @@ export function useChatMessageSubmit({
         branchReason: resolvedBranchReason,
         userContent: payloadContent,
         userAttachments: effectiveAttachments.length > 0 ? effectiveAttachments : undefined,
+        userContextReferences: effectiveContextReferences.length > 0 ? effectiveContextReferences : undefined,
         userCreatedAt: createdAt,
         assistantText: "",
         assistantPending: true,
@@ -640,6 +652,9 @@ export function useChatMessageSubmit({
           options: Object.keys(sanitizedOptions).length > 0 ? sanitizedOptions : undefined,
           clientRunID: clientRunID,
           fileIDs: effectiveAttachments.length > 0 ? effectiveAttachments.map((item) => item.fileID) : undefined,
+          contextReferences: effectiveContextReferences.length > 0
+            ? effectiveContextReferences.map(({ label: _label, description: _description, ...reference }) => reference)
+            : undefined,
           parentMessagePublicID: resolvedParentPublicID || undefined,
           sourceMessagePublicID: resolvedSourcePublicID || undefined,
           branchReason: resolvedBranchReason,
@@ -911,6 +926,7 @@ export function useChatMessageSubmit({
         if (resetComposer && restoreDraftOnFailure) {
           setDraft(content);
           setAttachments(currentAttachments);
+          setContextReferences(currentContextReferences);
         }
         setPendingExchange((prev) =>
           prev && prev.key === exchangeKey
@@ -967,6 +983,7 @@ export function useChatMessageSubmit({
       selectedPlatformModelName,
       setAttachments,
       setBranchSelections,
+      setContextReferences,
       setDraft,
       setPendingExchange,
       setShowConversationLayout,
@@ -984,7 +1001,8 @@ export function useChatMessageSubmit({
   const enqueueSubmission = React.useCallback(() => {
     const content = draft.trim();
     const currentAttachments = attachments.slice();
-    if ((!content && currentAttachments.length === 0) || uploading) {
+    const currentContextReferences = contextReferences.slice();
+    if ((!content && currentAttachments.length === 0 && currentContextReferences.length === 0) || uploading) {
       return false;
     }
     setQueuedSubmissions((current) => [
@@ -993,6 +1011,7 @@ export function useChatMessageSubmit({
         id: createClientRunID().replace("run_", "queue_"),
         content,
         attachments: currentAttachments,
+        contextReferences: currentContextReferences,
         platformModelName: selectedPlatformModelName,
         options: sanitizeConversationOptions(options),
         selectedToolIDs: selectedToolIDs.slice(),
@@ -1003,9 +1022,11 @@ export function useChatMessageSubmit({
     ]);
     setDraft("");
     setAttachments([]);
+    setContextReferences([]);
     return true;
   }, [
     attachments,
+    contextReferences,
     draft,
     htmlVisualColorMode,
     htmlVisualPromptEnabled,
@@ -1014,6 +1035,7 @@ export function useChatMessageSubmit({
     selectedSkills,
     selectedToolIDs,
     setAttachments,
+    setContextReferences,
     setDraft,
     uploading,
   ]);
@@ -1067,11 +1089,12 @@ export function useChatMessageSubmit({
     await submitMessage({
       content,
       currentAttachments: attachments,
+      currentContextReferences: contextReferences,
       resetComposer: true,
       parentMessagePublicID,
       branchReason: "default",
     });
-  }, [attachments, currentLeafMessage?.publicID, draft, enqueueSubmission, resumeGenerationActive, sending, submitMessage, visibleMessages]);
+  }, [attachments, contextReferences, currentLeafMessage?.publicID, draft, enqueueSubmission, resumeGenerationActive, sending, submitMessage, visibleMessages]);
 
   React.useEffect(() => {
     if (
@@ -1098,6 +1121,7 @@ export function useChatMessageSubmit({
     void submitMessage({
       content: queuedSubmission.content,
       currentAttachments: queuedSubmission.attachments,
+      currentContextReferences: queuedSubmission.contextReferences,
       resetComposer: false,
       parentMessagePublicID,
       branchReason: "default",
@@ -1114,8 +1138,9 @@ export function useChatMessageSubmit({
       }
       await submitMessage({
         content: message.content.trim(),
-        currentAttachments: toPendingAttachments(message),
-        resetComposer: false,
+      currentAttachments: toPendingAttachments(message),
+      currentContextReferences: toPendingContextReferences(message),
+      resetComposer: false,
         parentMessagePublicID: message.parentPublicID,
         sourceMessagePublicID,
         branchReason: "retry",
@@ -1139,8 +1164,9 @@ export function useChatMessageSubmit({
       }
       await submitMessage({
         content: parentUser.content.trim(),
-        currentAttachments: toPendingAttachments(parentUser),
-        resetComposer: false,
+      currentAttachments: toPendingAttachments(parentUser),
+      currentContextReferences: toPendingContextReferences(parentUser),
+      resetComposer: false,
         parentMessagePublicID: parentUserPublicID,
         sourceMessagePublicID: assistantSourceMessagePublicID,
         branchReason: "retry",
@@ -1159,8 +1185,9 @@ export function useChatMessageSubmit({
       }
       await submitMessage({
         content: buildContinueGenerationPrompt(t),
-        currentAttachments: [],
-        resetComposer: false,
+      currentAttachments: [],
+      currentContextReferences: [],
+      resetComposer: false,
         parentMessagePublicID: parentPublicID,
         branchReason: "default",
       });
@@ -1178,6 +1205,7 @@ export function useChatMessageSubmit({
       const ok = await submitMessage({
         content: content.trim(),
         currentAttachments: toPendingAttachments(message),
+        currentContextReferences: toPendingContextReferences(message),
         resetComposer: false,
         parentMessagePublicID: message.parentPublicID,
         sourceMessagePublicID,

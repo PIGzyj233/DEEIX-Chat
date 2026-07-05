@@ -263,7 +263,7 @@ func stableAttachmentSourceRefs(attachments []AttachmentInput, currentArtifacts 
 
 // dynamicContextSourceRefs 提取本轮动态上下文的来源引用。
 func dynamicContextSourceRefs(input userContextInput) []PromptSourceRef {
-	refs := make([]PromptSourceRef, 0, len(input.RAGChunks)+len(input.RecallChunks)+len(input.Memory)+len(input.Attachments)+1)
+	refs := make([]PromptSourceRef, 0, len(input.RAGChunks)+len(input.RecallChunks)+len(input.Memory)+len(input.Attachments)+len(input.CodeContext)+1)
 	ragArtifacts := contextArtifactsByKindAndSourceID(input.CurrentArtifacts, domainconversation.ContextArtifactFileRAGChunk)
 	recallArtifacts := contextArtifactsByKindAndSourceID(input.CurrentArtifacts, domainconversation.ContextArtifactSemanticRecall)
 	memoryArtifacts := contextArtifactsByKindAndSourceID(input.CurrentArtifacts, domainconversation.ContextArtifactUserMemory)
@@ -286,6 +286,14 @@ func dynamicContextSourceRefs(input userContextInput) []PromptSourceRef {
 	}
 	for _, att := range input.Attachments {
 		refs = appendPromptSourceRef(refs, "image", stableAttachmentSourceID(att), att.FileName)
+	}
+	for _, item := range input.CodeContext {
+		ref := item.Reference
+		sourceID := strings.TrimSpace(ref.RepositoryID)
+		if ref.PageKey != "" {
+			sourceID += ":" + ref.PageKey
+		}
+		refs = appendPromptSourceRef(refs, ref.Type, sourceID, firstNonEmptyString(item.Title, ref.Title, ref.RepositoryName))
 	}
 	return refs
 }

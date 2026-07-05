@@ -1,4 +1,5 @@
 import type { UserStorageQuotaDTO } from "@/shared/api/file.types";
+import type { CodeContextReferenceDTO } from "@/shared/api/codebase.types";
 
 export type ConversationDTO = {
   userID: number;
@@ -75,6 +76,7 @@ export type MessageDTO = {
   errorCode: string;
   errorMessage: string;
   attachments: string;
+  contextReferences: string;
   platformModelName?: string;
   upstreamModelName?: string;
   modelVendor?: string;
@@ -360,6 +362,7 @@ export type PublicSharedMessageDTO = {
   errorCode: string;
   errorMessage: string;
   attachments: string;
+  contextReferences: string;
   platformModelName: string;
   upstreamModelName: string;
   modelVendor: string;
@@ -403,6 +406,7 @@ export type SendMessageRequest = {
   options?: ConversationOptions;
   clientRunID?: string;
   fileIDs?: string[];
+  contextReferences?: CodeContextReferenceDTO[];
   selectedToolIDs?: number[];
   skillIDs?: number[];
   htmlVisualPrompt?: boolean;

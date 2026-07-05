@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	appsystemevent "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/systemevent"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/user"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/usersettings"
+	domaincodebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/codebase"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/embedding"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/geoip"
@@ -90,6 +92,121 @@ type App struct {
 
 type avatarContentOpener struct {
 	conversationService *conversation.Service
+}
+
+type codeContextResolverAdapter struct {
+	service *appcodebase.Service
+}
+
+func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, input conversation.CodeContextResolveInput) (conversation.CodeContextResolveResult, error) {
+	if r.service == nil {
+		return conversation.CodeContextResolveResult{}, conversation.ErrInvalidContextReference
+	}
+	result := conversation.CodeContextResolveResult{}
+	for _, ref := range input.References {
+		repo, err := r.service.GetRepository(ctx, input.UserID, ref.RepositoryID)
+		if err != nil {
+			result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+			continue
+		}
+		if ref.RepositoryName == "" {
+			ref.RepositoryName = repo.Name
+		}
+		branch := strings.TrimSpace(ref.Branch)
+		if branch == "" {
+			branch = strings.TrimSpace(repo.DefaultBranch)
+		}
+		ref.Branch = branch
+		index, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
+		if err != nil {
+			result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+			continue
+		}
+		switch ref.Type {
+		case "code_wiki_page":
+			page, _, err := r.service.GetWikiPage(ctx, input.UserID, repo.PublicID, branch, ref.PageKey)
+			if err != nil || page == nil || strings.TrimSpace(page.Markdown) == "" {
+				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+				continue
+			}
+			if ref.Title == "" {
+				ref.Title = page.Title
+			}
+			result.Items = append(result.Items, conversation.CodeContextItem{
+				Reference: ref,
+				Title:     page.Title,
+				Content:   page.Markdown,
+				Mode:      "wiki_page",
+				HitCount:  1,
+			})
+		case "code_repository":
+			retrieved, err := r.service.RetrieveForQuery(ctx, domaincodebase.RetrieveCodeInput{
+				UserID:  input.UserID,
+				IndexID: index.ID,
+				Query:   input.Query,
+				TopK:    8,
+			})
+			if err != nil {
+				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+				continue
+			}
+			content := formatResolvedCodeContext(repo.Name, branch, retrieved)
+			if strings.TrimSpace(content) == "" {
+				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref, Mode: retrieved.Mode})
+				continue
+			}
+			result.Items = append(result.Items, conversation.CodeContextItem{
+				Reference: ref,
+				Title:     repo.Name,
+				Content:   content,
+				Mode:      retrieved.Mode,
+				HitCount:  len(retrieved.WikiPages) + len(retrieved.Units),
+			})
+		default:
+			result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+		}
+	}
+	return result, nil
+}
+
+func formatResolvedCodeContext(repoName string, branch string, retrieved domaincodebase.RetrieveCodeResult) string {
+	var b strings.Builder
+	if strings.TrimSpace(repoName) != "" {
+		fmt.Fprintf(&b, "# Repository: %s\n", strings.TrimSpace(repoName))
+	}
+	if strings.TrimSpace(branch) != "" {
+		fmt.Fprintf(&b, "Branch: %s\n", strings.TrimSpace(branch))
+	}
+	if retrieved.Status != "" {
+		fmt.Fprintf(&b, "Retrieval: %s/%s\n\n", retrieved.Mode, retrieved.Status)
+	}
+	for _, page := range retrieved.WikiPages {
+		title := strings.TrimSpace(page.Title)
+		if title == "" {
+			title = page.PageKey
+		}
+		fmt.Fprintf(&b, "## Wiki: %s\n%s\n\n", title, strings.TrimSpace(page.Markdown))
+	}
+	for _, unit := range retrieved.Units {
+		fmt.Fprintf(&b, "## Code: %s", strings.TrimSpace(unit.FilePath))
+		if strings.TrimSpace(unit.SymbolName) != "" {
+			fmt.Fprintf(&b, " :: %s", strings.TrimSpace(unit.SymbolName))
+		}
+		b.WriteString("\n")
+		if strings.TrimSpace(unit.Summary) != "" {
+			b.WriteString(strings.TrimSpace(unit.Summary))
+			b.WriteString("\n")
+		}
+		if strings.TrimSpace(unit.RawContent) != "" {
+			b.WriteString("```")
+			b.WriteString(strings.TrimSpace(unit.Language))
+			b.WriteString("\n")
+			b.WriteString(strings.TrimSpace(unit.RawContent))
+			b.WriteString("\n```\n")
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func (o avatarContentOpener) OpenAvatarFileContent(ctx context.Context, userID uint, fileID string) (*user.AvatarFileContent, error) {
@@ -301,6 +418,7 @@ func NewApp() (*App, error) {
 
 	codebaseRepo := codebaserepo.NewRepo(db)
 	codebaseService := appcodebase.NewServiceWithRuntimeAndLLM(runtimeCfg, codebaseRepo, embedClient, channelService, llmClient, log)
+	conversationService.SetCodeContextResolver(codeContextResolverAdapter{service: codebaseService})
 	codebaseHandler := codebasehttp.NewHandler(codebaseService)
 	codebaseModule := codebasehttp.NewModule(codebaseHandler)
 

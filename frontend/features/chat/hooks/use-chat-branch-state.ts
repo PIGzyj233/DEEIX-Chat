@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 
-import type { ChatAreaMessage, MessageAttachment } from "@/features/chat/types/messages";
+import type { ChatAreaMessage, MessageAttachment, MessageContextReference } from "@/features/chat/types/messages";
 import type { PendingExchange } from "@/features/chat/types/chat-runtime";
 import {
   applyBranchSelectionPath,
@@ -87,6 +87,7 @@ function buildPendingMessages({
       createdAt: pendingExchange.userCreatedAt,
       isPending: pendingExchange.assistantPending,
       attachments,
+      contextReferences: pendingExchange.userContextReferences as MessageContextReference[] | undefined,
     });
   }
 

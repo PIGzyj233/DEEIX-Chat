@@ -236,6 +236,7 @@ type PublicSharedMessageResponse struct {
 	ErrorCode         string                       `json:"errorCode"`
 	ErrorMessage      string                       `json:"errorMessage"`
 	Attachments       string                       `json:"attachments"`
+	ContextReferences string                       `json:"contextReferences"`
 	PlatformModelName string                       `json:"platformModelName"`
 	UpstreamModelName string                       `json:"upstreamModelName"`
 	ModelVendor       string                       `json:"modelVendor"`
@@ -714,6 +715,7 @@ type MessageResponse struct {
 	ErrorCode         string                       `json:"errorCode"`
 	ErrorMessage      string                       `json:"errorMessage"`
 	Attachments       string                       `json:"attachments"`
+	ContextReferences string                       `json:"contextReferences"`
 	PlatformModelName string                       `json:"platformModelName"`
 	UpstreamModelName string                       `json:"upstreamModelName"`
 	ModelVendor       string                       `json:"modelVendor"`
@@ -940,6 +942,7 @@ func toMessageResponseWithRunAndFallback(m model.Message, run model.Run, fallbac
 		ErrorCode:         m.ErrorCode,
 		ErrorMessage:      m.ErrorMessage,
 		Attachments:       m.Attachments,
+		ContextReferences: m.ContextReferences,
 		PlatformModelName: platformModelName,
 		UpstreamModelName: strings.TrimSpace(run.UpstreamModelName),
 		ModelVendor:       strings.TrimSpace(run.ModelVendor),

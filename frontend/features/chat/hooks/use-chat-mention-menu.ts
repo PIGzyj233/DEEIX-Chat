@@ -6,7 +6,9 @@ import {
   readMentionFileSearchCache,
   searchMentionFiles,
 } from "@/features/chat/model/mention-file-search";
-import type { ChatModelOption, PendingAttachment } from "@/features/chat/types/chat-runtime";
+import type { ChatModelOption, PendingAttachment, PendingCodeContextReference } from "@/features/chat/types/chat-runtime";
+import { listCodeRepositories, listCodeRepositoryWikiPages } from "@/shared/api/codebase";
+import type { CodeRepositoryView, WikiPageView } from "@/shared/api/codebase.types";
 import type { FileObjectDTO } from "@/shared/api/file.types";
 import type { MCPToolDTO } from "@/shared/api/mcp.types";
 import { listVisiblePromptPresets } from "@/shared/api/prompt-presets";
@@ -27,9 +29,9 @@ const MENTION_MENU_VIEWPORT_GUTTER = 16;
 const MENTION_MENU_OFFSET = 8;
 const MENTION_MENU_FILE_QUERY_DELAY_MS = 180;
 const MENTION_MENU_PROMPT_QUERY_DELAY_MS = 180;
-const DEFAULT_MENTION_MENU_KINDS: readonly ChatMentionMenuKind[] = ["model", "file", "tool", "skill", "prompt"];
+const DEFAULT_MENTION_MENU_KINDS: readonly ChatMentionMenuKind[] = ["model", "file", "codebase", "tool", "skill", "prompt"];
 
-export type ChatMentionMenuKind = "file" | "tool" | "model" | "skill" | "prompt";
+export type ChatMentionMenuKind = "file" | "tool" | "model" | "skill" | "prompt" | "codebase";
 
 type ChatMentionFileMenuItem = {
   id: string;
@@ -76,12 +78,22 @@ type ChatMentionSkillMenuItem = {
   selected: boolean;
 };
 
+type ChatMentionCodeContextMenuItem = {
+  id: string;
+  kind: "codebase";
+  label: string;
+  description: string;
+  reference: PendingCodeContextReference;
+  selected: boolean;
+};
+
 export type ChatMentionMenuItem =
   | ChatMentionFileMenuItem
   | ChatMentionToolMenuItem
   | ChatMentionModelMenuItem
   | ChatMentionSkillMenuItem
-  | ChatMentionPromptMenuItem;
+  | ChatMentionPromptMenuItem
+  | ChatMentionCodeContextMenuItem;
 
 export type ChatMentionMenuSection = {
   kind: ChatMentionMenuKind;
@@ -103,6 +115,7 @@ type ChatMentionMenuPlacementAnchor = "caret" | "container";
 type ChatMentionMenuControllerArgs = {
   availableTools: MCPToolDTO[];
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   defaultFileLabel: string;
   disabled: boolean;
   draft: string;
@@ -118,6 +131,7 @@ type ChatMentionMenuControllerArgs = {
   onDraftChange: (value: string) => void;
   enabledKinds?: readonly ChatMentionMenuKind[];
   onFileSelect: (file: FileObjectDTO) => void | Promise<void>;
+  onCodeContextSelect: (reference: PendingCodeContextReference) => void;
   onModelChange: (platformModelName: string) => void;
   onSelectedSkillsChange?: (skills: SkillSummaryDTO[]) => void;
   placementAnchor?: ChatMentionMenuPlacementAnchor;
@@ -391,8 +405,69 @@ function filesToItems(
   }));
 }
 
+function branchForRepository(repo: CodeRepositoryView): string {
+  return repo.defaultBranch || repo.allowedBranches[0] || "";
+}
+
+function codeContextKey(reference: Pick<PendingCodeContextReference, "type" | "repositoryID" | "branch" | "pageKey">): string {
+  return `${reference.type}:${reference.repositoryID}:${reference.branch ?? ""}:${reference.pageKey ?? ""}`;
+}
+
+function codeContextItemsToMenuItems(
+  repositories: CodeRepositoryView[],
+  wikiPagesByRepositoryID: Map<string, WikiPageView[]>,
+  contextReferences: PendingCodeContextReference[],
+): ChatMentionCodeContextMenuItem[] {
+  const selectedKeys = new Set(contextReferences.map(codeContextKey));
+  const items: ChatMentionCodeContextMenuItem[] = [];
+
+  for (const repo of repositories) {
+    const branch = branchForRepository(repo);
+    const repoReference: PendingCodeContextReference = {
+      type: "code_repository",
+      repositoryID: repo.id,
+      repositoryName: repo.name,
+      branch,
+      label: repo.name,
+      description: [branch, repo.description].filter(Boolean).join(" - "),
+    };
+    items.push({
+      id: `codebase:repo:${repo.id}:${branch}`,
+      kind: "codebase",
+      label: repoReference.label,
+      description: repoReference.description,
+      reference: repoReference,
+      selected: selectedKeys.has(codeContextKey(repoReference)),
+    });
+
+    for (const page of wikiPagesByRepositoryID.get(repo.id) ?? []) {
+      const pageReference: PendingCodeContextReference = {
+        type: "code_wiki_page",
+        repositoryID: repo.id,
+        repositoryName: repo.name,
+        branch,
+        pageKey: page.pageKey,
+        title: page.title,
+        label: page.title || page.pageKey,
+        description: [repo.name, branch, page.path || page.pageKey].filter(Boolean).join(" / "),
+      };
+      items.push({
+        id: `codebase:wiki:${repo.id}:${branch}:${page.pageKey}`,
+        kind: "codebase",
+        label: pageReference.label,
+        description: pageReference.description,
+        reference: pageReference,
+        selected: selectedKeys.has(codeContextKey(pageReference)),
+      });
+    }
+  }
+
+  return items;
+}
+
 function buildSections({
   attachments,
+  codeContexts,
   availableTools,
   defaultFileLabel,
   files,
@@ -412,6 +487,7 @@ function buildSections({
   enabledKinds,
 }: {
   attachments: PendingAttachment[];
+  codeContexts: ChatMentionCodeContextMenuItem[];
   availableTools: MCPToolDTO[];
   defaultFileLabel: string;
   files: FileObjectDTO[];
@@ -465,12 +541,14 @@ function buildSections({
     ? filterModels(modelOptions, query).map((item) => ({
         ...item,
         selected: item.model.platformModelName === selectedPlatformModelName,
-      }))
+    }))
     : [];
+  const codebaseItems = enabledKinds.has("codebase") ? codeContexts : [];
 
   return [
     { kind: "model" as const, items: modelItems },
     { kind: "file" as const, items: fileItems },
+    { kind: "codebase" as const, items: codebaseItems },
     { kind: "tool" as const, items: toolItems },
   ].filter((section) => section.items.length > 0);
 }
@@ -569,6 +647,7 @@ function mentionMenuLayoutsEqual(
 
 export function useChatMentionMenu({
   attachments,
+  contextReferences,
   availableTools,
   defaultFileLabel,
   disabled,
@@ -584,6 +663,7 @@ export function useChatMentionMenu({
   toolsDisabled,
   onDraftChange,
   onSelectedSkillsChange,
+  onCodeContextSelect,
   enabledKinds = DEFAULT_MENTION_MENU_KINDS,
   onFileSelect,
   onModelChange,
@@ -603,6 +683,9 @@ export function useChatMentionMenu({
   const [files, setFiles] = React.useState<FileObjectDTO[]>([]);
   const [filesLoading, setFilesLoading] = React.useState(false);
   const [filesQuery, setFilesQuery] = React.useState("");
+  const [codeContexts, setCodeContexts] = React.useState<ChatMentionCodeContextMenuItem[]>([]);
+  const [codeContextsQuery, setCodeContextsQuery] = React.useState("");
+  const [codeContextsLoading, setCodeContextsLoading] = React.useState(false);
   const [prompts, setPrompts] = React.useState<PromptPresetDTO[]>([]);
   const [promptsLoading, setPromptsLoading] = React.useState(false);
   const [skills, setSkills] = React.useState<SkillSummaryDTO[]>([]);
@@ -702,6 +785,73 @@ export function useChatMentionMenu({
   }, [disabled, enabledKindSet, mentionQuery]);
 
   React.useEffect(() => {
+    if (mentionQuery === null || disabled || !enabledKindSet.has("codebase")) {
+      setCodeContexts([]);
+      setCodeContextsQuery("");
+      setCodeContextsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setCodeContextsLoading(true);
+      void (async () => {
+        try {
+          const token = await resolveAccessToken();
+          if (!token || controller.signal.aborted) {
+            return;
+          }
+          const repositoriesPage = await listCodeRepositories(token, {
+            page: 1,
+            pageSize: 20,
+          });
+          if (controller.signal.aborted) {
+            return;
+          }
+          const repositories = repositoriesPage.results
+            .filter((repo) => itemMatchesQuery([repo.name, repo.description, repo.remoteURL], mentionQuery))
+            .slice(0, 8);
+          const wikiEntries = await Promise.all(
+            repositories.slice(0, 4).map(async (repo) => {
+              const branch = branchForRepository(repo);
+              if (!branch) {
+                return [repo.id, [] as WikiPageView[]] as const;
+              }
+              try {
+                const pages = await listCodeRepositoryWikiPages(token, repo.id, branch);
+                const filteredPages = pages.pages.filter((page) =>
+                  itemMatchesQuery([page.title, page.path, page.pageKey, repo.name], mentionQuery),
+                );
+                const wikiPages = pages.index.wikiStatus === "ready" ? filteredPages.slice(0, 4) : [];
+                return [repo.id, wikiPages] as const;
+              } catch {
+                return [repo.id, [] as WikiPageView[]] as const;
+              }
+            }),
+          );
+          if (!controller.signal.aborted) {
+            setCodeContexts(codeContextItemsToMenuItems(repositories, new Map(wikiEntries), contextReferences));
+            setCodeContextsQuery(mentionQuery);
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setCodeContexts([]);
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setCodeContextsLoading(false);
+          }
+        }
+      })();
+    }, MENTION_MENU_FILE_QUERY_DELAY_MS);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [contextReferences, disabled, enabledKindSet, mentionQuery]);
+
+  React.useEffect(() => {
     if (promptQuery === null || disabled || !enabledKindSet.has("prompt")) {
       setPrompts([]);
       setPromptsLoading(false);
@@ -781,6 +931,7 @@ export function useChatMentionMenu({
     () =>
       buildSections({
         attachments,
+        codeContexts: !codeContextsLoading && codeContextsQuery === (query ?? "").trim().toLowerCase() ? codeContexts : [],
         availableTools,
         defaultFileLabel,
         files,
@@ -802,6 +953,9 @@ export function useChatMentionMenu({
     [
       attachments,
       availableTools,
+      codeContexts,
+      codeContextsLoading,
+      codeContextsQuery,
       defaultFileLabel,
       files,
       filesQuery,
@@ -955,6 +1109,12 @@ export function useChatMentionMenu({
         return;
       }
 
+      if (item.kind === "codebase") {
+        onCodeContextSelect(item.reference);
+        finishSelection();
+        return;
+      }
+
       void onFileSelect(item.file);
       finishSelection();
     },
@@ -963,6 +1123,7 @@ export function useChatMentionMenu({
       maxSelectedSkills,
       maxSelectedTools,
       onFileSelect,
+      onCodeContextSelect,
       onDraftChange,
       onModelChange,
       onSelectedSkillsChange,

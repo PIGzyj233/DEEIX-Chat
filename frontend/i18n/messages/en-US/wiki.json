@@ -1,0 +1,17 @@
+{
+  "title": "Wiki",
+  "subtitle": "Repository codebase guides",
+  "branch": "Branch",
+  "readerTitle": "Select a Wiki page",
+  "readerSubtitle": "Choose a repository and page",
+  "loadingRepositories": "Loading repositories",
+  "loadingWiki": "Loading Wiki",
+  "emptyRepositories": "No repository Wiki yet",
+  "emptyWiki": "No Wiki content available",
+  "notReady": "Wiki is not ready: {status}",
+  "errors": {
+    "signIn": "Sign in again to view Wiki.",
+    "repositories": "Failed to load repositories",
+    "wiki": "Failed to load Wiki"
+  }
+}

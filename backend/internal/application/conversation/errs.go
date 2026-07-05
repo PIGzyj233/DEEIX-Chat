@@ -19,6 +19,8 @@ var (
 	ErrInvalidConversationProject = errors.New("invalid conversation project")
 	// ErrInvalidFileReference 文件引用无效。
 	ErrInvalidFileReference = errors.New("invalid file reference")
+	// ErrInvalidContextReference 上下文引用无效。
+	ErrInvalidContextReference = errors.New("invalid context reference")
 	// ErrInvalidFileName 文件名不合法。
 	ErrInvalidFileName = errors.New("invalid file name")
 	// ErrFileNotFound 文件不存在。

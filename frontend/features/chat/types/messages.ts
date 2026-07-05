@@ -20,6 +20,15 @@ export type MessageAttachment = {
   ocrUsed?: boolean;
 };
 
+export type MessageContextReference = {
+  type: "code_repository" | "code_wiki_page";
+  repositoryID: string;
+  repositoryName?: string;
+  branch?: string;
+  pageKey?: string;
+  title?: string;
+};
+
 export type ChatMessageBranchNavigator = {
   parentPublicID: string | null;
   index: number;
@@ -149,6 +158,7 @@ export type ChatAreaMessage = {
   thumbsDownCount?: number;
   branchNavigator?: ChatMessageBranchNavigator;
   attachments?: MessageAttachment[];
+  contextReferences?: MessageContextReference[];
   // Token usage for assistant messages.
   inputTokens?: number;
   outputTokens?: number;

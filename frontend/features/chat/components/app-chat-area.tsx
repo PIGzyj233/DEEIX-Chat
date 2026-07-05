@@ -21,6 +21,7 @@ import { useChatConversationExport } from "@/features/chat/hooks/use-chat-conver
 import { useChatScreenshot } from "@/features/chat/hooks/use-chat-screenshot";
 import { useChatVisualPrompt } from "@/features/chat/hooks/use-chat-visual-prompt";
 import { ChatInput } from "@/features/chat/components/sections/chat-input";
+import type { PendingCodeContextReference } from "@/features/chat/types/chat-runtime";
 import { ChatScreenshotPreviewDialog } from "@/features/chat/components/sections/chat-screenshot-preview-dialog";
 import { resolveChatContentWidthClassName } from "@/shared/model/chat-content-width";
 import {
@@ -327,8 +328,10 @@ export function AppChatArea() {
     conversationKey,
     draft,
     attachments,
+    contextReferences,
     setDraft,
     setAttachments,
+    setContextReferences,
     appendAttachmentsForKey,
   } = useChatComposerState(conversationID, {
     preserveDrafts: preserveConversationDrafts,
@@ -574,6 +577,7 @@ export function AppChatArea() {
     options: modelOptionPolicyDisabled ? EMPTY_CONVERSATION_OPTIONS : options,
     draft,
     attachments,
+    contextReferences,
     maxFilesPerMessage,
     uploading,
     restoreDraftOnFailure,
@@ -584,6 +588,7 @@ export function AppChatArea() {
     replaceMessage,
     setDraft,
     setAttachments,
+    setContextReferences,
     releaseAttachments,
     activeGenerationRunsRef,
     failedGenerationRunsRef,
@@ -708,6 +713,31 @@ export function AppChatArea() {
     },
     [attachments, maxFilesPerMessage, setAttachments, t],
   );
+
+  const onAttachCodeContextReference = React.useCallback((reference: PendingCodeContextReference) => {
+    setContextReferences((previous) => {
+      const exists = previous.some(
+        (item) =>
+          item.type === reference.type &&
+          item.repositoryID === reference.repositoryID &&
+          (item.branch || "") === (reference.branch || "") &&
+          (item.pageKey || "") === (reference.pageKey || ""),
+      );
+      return exists ? previous : [...previous, reference];
+    });
+  }, [setContextReferences]);
+
+  const onRemoveCodeContextReference = React.useCallback((reference: PendingCodeContextReference) => {
+    setContextReferences((previous) =>
+      previous.filter(
+        (item) =>
+          item.type !== reference.type ||
+          item.repositoryID !== reference.repositoryID ||
+          (item.branch || "") !== (reference.branch || "") ||
+          (item.pageKey || "") !== (reference.pageKey || ""),
+      ),
+    );
+  }, [setContextReferences]);
 
   React.useEffect(() => {
     setManualConversationTitle("");
@@ -1063,6 +1093,7 @@ export function AppChatArea() {
     sendShortcut,
     inputHeight,
     attachments,
+    contextReferences,
     uploadingAttachments,
     modelOptions,
     billingDisplayCurrency,
@@ -1093,9 +1124,11 @@ export function AppChatArea() {
     onOptionsReset: resetModelOptions,
     onOptionsDefaultRestore: restoreBackendDefaultModelOptions,
     onAttachExistingFile,
+    onAttachCodeContextReference,
     onUploadFiles,
     onCaptureScreenshot,
     onRemoveAttachment,
+    onRemoveCodeContextReference,
     onSendMessage,
     onStopMessage: onStopActiveMessage,
     onDeleteQueuedMessage,

@@ -4,6 +4,7 @@ import type {
   ChatMessageProcessTrace,
 } from "@/features/chat/types/messages";
 import type { ConversationOptions } from "@/shared/api/conversation.types";
+import type { CodeContextReferenceDTO } from "@/shared/api/codebase.types";
 import type { PublicModelPricingDTO } from "@/shared/api/model.types";
 import type { ModelNativeToolConfig } from "@/shared/lib/model-option-policy";
 
@@ -58,6 +59,11 @@ export type PendingAttachment = {
   ragOptOut?: boolean;
 };
 
+export type PendingCodeContextReference = CodeContextReferenceDTO & {
+  label: string;
+  description: string;
+};
+
 export type UploadingAttachment = {
   tempID: string;
   fileName: string;
@@ -78,6 +84,7 @@ export type PendingExchange = {
   branchReason: "default" | "retry" | "edit";
   userContent: string;
   userAttachments?: PendingAttachment[];
+  userContextReferences?: PendingCodeContextReference[];
   userServerMessageID?: number;
   userCreatedAt: string;
   assistantText: string;

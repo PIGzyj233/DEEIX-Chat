@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { Box, CornerDownRight, Image, ImageOff, ImagePlus, LoaderCircle, PencilLine, Trash2 } from "lucide-react";
+import { BookOpenText, Box, CornerDownRight, Image, ImageOff, ImagePlus, LoaderCircle, PencilLine, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -17,6 +17,7 @@ import { PlusIcon } from "@/components/ui/plus";
 import type {
   ChatModelOption,
   PendingAttachment,
+  PendingCodeContextReference,
   UploadingAttachment,
 } from "@/features/chat/types/chat-runtime";
 import { useChatSpeechInput } from "@/features/chat/hooks/use-chat-speech-input";
@@ -88,6 +89,7 @@ type ChatInputProps = {
   sendShortcut?: SendShortcut;
   inputHeight?: "compact" | "standard" | "loose";
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   uploadingAttachments: UploadingAttachment[];
   modelOptions: ChatModelOption[];
   billingDisplayCurrency: BillingDisplayCurrency;
@@ -119,9 +121,11 @@ type ChatInputProps = {
   onOptionsReset: (defaults?: ConversationOptions) => void;
   onOptionsDefaultRestore: () => Promise<ConversationOptions | null>;
   onAttachExistingFile: (file: FileObjectDTO) => void | Promise<void>;
+  onAttachCodeContextReference: (reference: PendingCodeContextReference) => void;
   onUploadFiles: (files: File[]) => void | Promise<void>;
   onCaptureScreenshot: () => void | Promise<void>;
   onRemoveAttachment: (fileID: string) => void;
+  onRemoveCodeContextReference: (reference: PendingCodeContextReference) => void;
   onSendMessage: () => void | Promise<void>;
   onStopMessage: () => void;
   onDeleteQueuedMessage: (id: string) => void;
@@ -214,6 +218,7 @@ function ChatInputComponent({
   sendShortcut = "enter",
   inputHeight = "standard",
   attachments,
+  contextReferences,
   uploadingAttachments,
   modelOptions,
   billingDisplayCurrency,
@@ -245,9 +250,11 @@ function ChatInputComponent({
   onOptionsReset,
   onOptionsDefaultRestore,
   onAttachExistingFile,
+  onAttachCodeContextReference,
   onUploadFiles,
   onCaptureScreenshot,
   onRemoveAttachment,
+  onRemoveCodeContextReference,
   onSendMessage,
   onStopMessage,
   onDeleteQueuedMessage,
@@ -279,7 +286,8 @@ function ChatInputComponent({
   const composingRef = React.useRef(false);
   const [inputGroupHeight, setInputGroupHeight] = React.useState<number | null>(null);
   const hasDraftText = draft.trim().length > 0;
-  const hasSubmitContent = hasDraftText || attachments.length > 0;
+  const hasCodeContextReferences = contextReferences.length > 0;
+  const hasSubmitContent = hasDraftText || attachments.length > 0 || hasCodeContextReferences;
   const canSend = hasSubmitContent && !loading && !uploading;
   const inputHeightClassName =
     inputHeight === "compact" ? "max-h-32" : inputHeight === "loose" ? "max-h-64" : "max-h-44";
@@ -352,8 +360,8 @@ function ChatInputComponent({
   const showHTMLVisualPromptButton = !isMediaMode;
   const hasComposerAttachments = attachments.length > 0 || uploadingAttachments.length > 0;
   const showSelectedSkills = selectedSkills.length > 0 && !isMediaMode;
-  const inlineSelectedSkills = showSelectedSkills && (hasComposerAttachments || queuedMessages.length > 0);
-  const overlaySelectedSkills = showSelectedSkills && !hasComposerAttachments && queuedMessages.length === 0;
+  const inlineSelectedSkills = showSelectedSkills && (hasComposerAttachments || hasCodeContextReferences || queuedMessages.length > 0);
+  const overlaySelectedSkills = showSelectedSkills && !hasComposerAttachments && !hasCodeContextReferences && queuedMessages.length === 0;
   const {
     activeIndex: mentionActiveIndex,
     handleBlur: handleMentionBlur,
@@ -370,6 +378,7 @@ function ChatInputComponent({
     select: selectMentionItem,
   } = useChatMentionMenu({
     attachments,
+    contextReferences,
     availableTools,
     defaultFileLabel: tComposer("mention.fileFallback"),
     disabled: loading || uploading || modelLoading || modelDisabled,
@@ -385,6 +394,7 @@ function ChatInputComponent({
     toolsDisabled: isMediaMode,
     onDraftChange,
     onFileSelect: onAttachExistingFile,
+    onCodeContextSelect: onAttachCodeContextReference,
     onModelCatalogRefresh,
     onModelChange,
     onSelectedSkillsChange,
@@ -604,6 +614,36 @@ function ChatInputComponent({
             </div>
           ) : null}
 
+          {hasCodeContextReferences ? (
+            <div className="w-full px-2.5 pt-1">
+              <div className="flex max-h-[92px] w-full flex-col gap-2 overflow-y-auto px-1.5 pb-1 pt-1 sm:flex-row sm:flex-wrap sm:overflow-y-visible">
+                {contextReferences.map((reference) => {
+                  const key = `${reference.type}:${reference.repositoryID}:${reference.branch ?? ""}:${reference.pageKey ?? ""}`;
+                  return (
+                    <div
+                      key={key}
+                      className="group flex h-9 w-full min-w-0 items-center gap-2 rounded-md bg-primary/10 px-2.5 text-left text-primary sm:w-auto sm:max-w-[260px]"
+                      title={reference.description}
+                    >
+                      <BookOpenText className="size-4 shrink-0" strokeWidth={1.7} />
+                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
+                        {reference.label}
+                      </span>
+                      <button
+                        type="button"
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-primary/65 transition-colors hover:bg-primary/10 hover:text-primary"
+                        onClick={() => onRemoveCodeContextReference(reference)}
+                        aria-label={tComposer("removeCodeContext", { name: reference.label })}
+                      >
+                        <XIcon size={13} strokeWidth={1.8} animateOnHover="default" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {hasComposerAttachments ? (
             <div className="w-full space-y-1 px-2.5 pt-1">
               {showRagWarn ? (
@@ -756,7 +796,7 @@ function ChatInputComponent({
             style={{ fontFamily: "var(--font-chat)", fontWeight: "var(--font-chat-weight)" }}
             className={cn(
               "rounded-3xl min-h-12 overflow-y-auto px-5 text-[15px] leading-6 placeholder:text-muted-foreground placeholder:font-[inherit] placeholder:leading-[inherit]",
-              overlaySelectedSkills ? "pt-12" : hasComposerAttachments ? "pt-2" : "pt-4",
+              overlaySelectedSkills ? "pt-12" : hasComposerAttachments || hasCodeContextReferences ? "pt-2" : "pt-4",
               inputHeightClassName,
               speechInput.active ? "placeholder:font-normal placeholder:text-muted-foreground" : "",
             )}

@@ -152,6 +152,10 @@ func (s *Service) sendMessageInternal(
 	if err := s.ValidateSelectedToolIDs(input.SelectedToolIDs); err != nil {
 		return nil, err
 	}
+	input.ContextReferences = normalizeContextReferences(input.ContextReferences)
+	if len(input.ContextReferences) > maxMessageContextReferences {
+		return nil, ErrInvalidContextReference
+	}
 
 	startedAt := time.Now()
 	runID := normalizeRunID(input.ClientRunID)
@@ -174,6 +178,7 @@ func (s *Service) sendMessageInternal(
 	if reuseUserMessage {
 		input.Content = branchState.ReuseUserMessage.Content
 		input.FileIDs = parseAttachmentSnapshotFileIDs(branchState.ReuseUserMessage.Attachments)
+		input.ContextReferences = parseContextReferenceSnapshots(branchState.ReuseUserMessage.ContextReferences)
 	}
 	if len(input.FileIDs) > maxFiles {
 		return nil, ErrTooManyMessageFiles
@@ -269,25 +274,26 @@ func (s *Service) sendMessageInternal(
 
 	estimatedInputTokens = estimateTokens(input.Content)
 	assistantMessage = &model.Message{
-		ConversationID:   input.ConversationID,
-		UserID:           input.UserID,
-		PublicID:         normalizePublicID(uuid.NewString()),
-		RunID:            runID,
-		Role:             "assistant",
-		ContentType:      "text",
-		Content:          "",
-		BranchReason:     normalizedBranchReason,
-		TokenUsage:       0,
-		InputTokens:      0,
-		OutputTokens:     0,
-		CacheReadTokens:  0,
-		CacheWriteTokens: 0,
-		ReasoningTokens:  0,
-		LatencyMS:        0,
-		Status:           "pending",
-		ErrorCode:        "",
-		ErrorMessage:     "",
-		Attachments:      "[]",
+		ConversationID:    input.ConversationID,
+		UserID:            input.UserID,
+		PublicID:          normalizePublicID(uuid.NewString()),
+		RunID:             runID,
+		Role:              "assistant",
+		ContentType:       "text",
+		Content:           "",
+		BranchReason:      normalizedBranchReason,
+		TokenUsage:        0,
+		InputTokens:       0,
+		OutputTokens:      0,
+		CacheReadTokens:   0,
+		CacheWriteTokens:  0,
+		ReasoningTokens:   0,
+		LatencyMS:         0,
+		Status:            "pending",
+		ErrorCode:         "",
+		ErrorMessage:      "",
+		Attachments:       "[]",
+		ContextReferences: "[]",
 	}
 	if reuseUserMessage {
 		reused := *branchState.ReuseUserMessage
@@ -302,28 +308,30 @@ func (s *Service) sendMessageInternal(
 		assistantMessage.SourcePublicID = branchState.SourcePublicID
 	} else {
 		attachmentsJSON := []byte(marshalAttachmentSnapshots(resolvedAttachments))
+		contextReferencesJSON := marshalContextReferenceSnapshots(input.ContextReferences)
 		userMessage = &model.Message{
-			ConversationID:   input.ConversationID,
-			UserID:           input.UserID,
-			PublicID:         normalizePublicID(uuid.NewString()),
-			ParentMessageID:  branchState.ParentMessageID,
-			RunID:            runID,
-			Role:             "user",
-			ContentType:      fallbackContentType(input.ContentType),
-			Content:          input.Content,
-			BranchReason:     normalizedBranchReason,
-			SourceMessageID:  branchState.SourceMessageID,
-			TokenUsage:       estimatedInputTokens,
-			InputTokens:      estimatedInputTokens,
-			OutputTokens:     0,
-			CacheReadTokens:  0,
-			CacheWriteTokens: 0,
-			ReasoningTokens:  0,
-			LatencyMS:        0,
-			Status:           "pending",
-			ErrorCode:        "",
-			ErrorMessage:     "",
-			Attachments:      string(attachmentsJSON),
+			ConversationID:    input.ConversationID,
+			UserID:            input.UserID,
+			PublicID:          normalizePublicID(uuid.NewString()),
+			ParentMessageID:   branchState.ParentMessageID,
+			RunID:             runID,
+			Role:              "user",
+			ContentType:       fallbackContentType(input.ContentType),
+			Content:           input.Content,
+			BranchReason:      normalizedBranchReason,
+			SourceMessageID:   branchState.SourceMessageID,
+			TokenUsage:        estimatedInputTokens,
+			InputTokens:       estimatedInputTokens,
+			OutputTokens:      0,
+			CacheReadTokens:   0,
+			CacheWriteTokens:  0,
+			ReasoningTokens:   0,
+			LatencyMS:         0,
+			Status:            "pending",
+			ErrorCode:         "",
+			ErrorMessage:      "",
+			Attachments:       string(attachmentsJSON),
+			ContextReferences: contextReferencesJSON,
 		}
 		attachmentRows := make([]model.Attachment, 0, len(resolvedAttachments))
 		now := time.Now()
@@ -470,6 +478,12 @@ func (s *Service) sendMessageInternal(
 	userMessage.Attachments = marshalAttachmentSnapshots(currentAttachments)
 
 	fileContextPlan := buildConversationFileContextPlan(conversationAttachments, fileMode, cfg, route.UpstreamModel, route.ModelCapabilitiesJSON, capability.RAGAvailable)
+	codeContextRefs := collectConversationContextReferences(promptMessages, input.ContextReferences)
+	codeContextResult, err := s.resolveCodeContext(ctx, input.UserID, ragQuery, codeContextRefs, input.ContextReferences)
+	if err != nil {
+		retErr = err
+		return nil, err
+	}
 
 	// 构建历史消息序列（不含系统注入）
 	historyMsgs := historyMessagesFromDomain(promptMessages)
@@ -518,6 +532,10 @@ func (s *Service) sendMessageInternal(
 	llmMessages, _ := assembler.Assemble(historyMsgs)
 	if traceRecorder != nil {
 		summary, markdown, payload := buildAttachmentProcessTrace(fileMode, fileContextPlan.Attachments)
+		traceRecorder.appendProcessSection(summary, markdown, payload, messageTraceStatusStreaming)
+	}
+	if traceRecorder != nil && (len(codeContextResult.Items) > 0 || len(codeContextResult.Skipped) > 0) {
+		summary, markdown, payload := buildCodeContextProcessTrace(codeContextResult)
 		traceRecorder.appendProcessSection(summary, markdown, payload, messageTraceStatusStreaming)
 	}
 
@@ -625,6 +643,7 @@ func (s *Service) sendMessageInternal(
 	stableFullContextAttachments = append(stableFullContextAttachments, ragFallbackEvidenceAttachments(retrievalRAGFallbacks)...)
 	userCtx.Attachments = imageAttachmentsForCurrentUser(stableFullContextAttachments)
 	userCtx.RAGChunks = ragContextChunks
+	userCtx.CodeContext = codeContextResult.Items
 	// 语义召回注入：收集异步结果（与 RAG 解耦，独立运行）。
 	// recallCh 为 nil 时（SemanticContextEnabled=false）直接跳过。
 	//

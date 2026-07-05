@@ -424,8 +424,72 @@ func buildFileSummary(relPath, lang string, lineCount int, content string) strin
 	if headerComment != "" {
 		parts = append(parts, headerComment)
 	}
+	if signals := extractOperationalSignals(content); len(signals) > 0 {
+		parts = append(parts, "Signals: "+strings.Join(signals, "; "))
+	}
 	_ = base
 	return strings.Join(parts, "\n")
+}
+
+func extractOperationalSignals(content string) []string {
+	lines := strings.Split(content, "\n")
+	seen := map[string]bool{}
+	signals := make([]string, 0, 12)
+	add := func(kind, value string) {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return
+		}
+		signal := kind + ": " + value
+		if seen[signal] {
+			return
+		}
+		seen[signal] = true
+		signals = append(signals, signal)
+	}
+	for _, line := range lines {
+		if len(signals) >= 12 {
+			break
+		}
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		if strings.Contains(trimmed, "PLOT(") {
+			if value := firstQuotedValue(trimmed); value != "" {
+				add("metric", value)
+			}
+			continue
+		}
+		if strings.Contains(trimmed, "QUICHE_LOG") ||
+			strings.Contains(trimmed, "RTC_LOG") ||
+			strings.Contains(lower, "log.") ||
+			strings.Contains(lower, "logger.") {
+			if value := firstQuotedValue(trimmed); value != "" {
+				add("log", value)
+			}
+			continue
+		}
+		if strings.Contains(lower, "config") || strings.Contains(trimmed, "_CONFIG_") {
+			if value := firstQuotedValue(trimmed); value != "" {
+				add("config", value)
+			}
+		}
+	}
+	return signals
+}
+
+func firstQuotedValue(line string) string {
+	for _, quote := range []byte{'"', '\''} {
+		start := strings.IndexByte(line, quote)
+		if start < 0 {
+			continue
+		}
+		rest := line[start+1:]
+		end := strings.IndexByte(rest, quote)
+		if end >= 3 {
+			return rest[:end]
+		}
+	}
+	return ""
 }
 
 // buildEmbedText 构建用于向量化的文本。

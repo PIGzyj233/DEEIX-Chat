@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
+import type { PendingAttachment, PendingCodeContextReference } from "@/features/chat/types/chat-runtime";
 
 const CHAT_COMPOSER_STORAGE_KEY = "deeix-chat:chat-composer:v1";
 const NEW_CONVERSATION_COMPOSER_KEY = "__new__";
@@ -29,6 +29,7 @@ type PersistedAttachment = Pick<
 type PersistedComposerEntry = {
   draft: string;
   attachments: PersistedAttachment[];
+  contextReferences?: PendingCodeContextReference[];
   updatedAt: string;
 };
 
@@ -38,6 +39,7 @@ type ComposerState = {
   conversationKey: string;
   draft: string;
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
 };
 
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
@@ -85,6 +87,20 @@ function restoreAttachments(items: PersistedAttachment[]): PendingAttachment[] {
   }));
 }
 
+function isPersistedContextReference(value: unknown): value is PendingCodeContextReference {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const item = value as Record<string, unknown>;
+  return (
+    (item.type === "code_repository" || item.type === "code_wiki_page") &&
+    typeof item.repositoryID === "string" &&
+    typeof item.label === "string" &&
+    typeof item.description === "string"
+  );
+}
+
 function isPersistedAttachment(value: unknown): value is PersistedAttachment {
   if (!value || typeof value !== "object") {
     return false;
@@ -125,10 +141,14 @@ function readComposerStore(): PersistedComposerStore {
       const attachments = Array.isArray(entry.attachments)
         ? entry.attachments.filter(isPersistedAttachment)
         : [];
+      const contextReferences = Array.isArray(entry.contextReferences)
+        ? entry.contextReferences.filter(isPersistedContextReference)
+        : [];
       const updatedAt = typeof entry.updatedAt === "string" ? entry.updatedAt : new Date(0).toISOString();
       nextStore[key] = {
         draft,
         attachments,
+        contextReferences,
         updatedAt,
       };
     }
@@ -159,11 +179,12 @@ function createEmptyComposerState(conversationKey: string): ComposerState {
     conversationKey,
     draft: "",
     attachments: [],
+    contextReferences: [],
   };
 }
 
-function hasComposerContent(state: Pick<ComposerState, "draft" | "attachments">): boolean {
-  return state.draft.trim().length > 0 || state.attachments.length > 0;
+function hasComposerContent(state: Pick<ComposerState, "draft" | "attachments" | "contextReferences">): boolean {
+  return state.draft.trim().length > 0 || state.attachments.length > 0 || state.contextReferences.length > 0;
 }
 
 // ComposerStorageOps centralizes localStorage access and avoids repeated readComposerStore() calls.
@@ -174,19 +195,26 @@ const ComposerStorageOps = {
       conversationKey,
       draft: entry?.draft ?? "",
       attachments: restoreAttachments(entry?.attachments ?? []),
+      contextReferences: entry?.contextReferences ?? [],
     };
   },
 
-  writeEntry(conversationKey: string, draft: string, attachments: PendingAttachment[]) {
+  writeEntry(
+    conversationKey: string,
+    draft: string,
+    attachments: PendingAttachment[],
+    contextReferences: PendingCodeContextReference[],
+  ) {
     const store = readComposerStore();
     const normalizedAttachments = sanitizeAttachments(attachments);
 
-    if (!draft.trim() && normalizedAttachments.length === 0) {
+    if (!draft.trim() && normalizedAttachments.length === 0 && contextReferences.length === 0) {
       delete store[conversationKey];
     } else {
       store[conversationKey] = {
         draft,
         attachments: normalizedAttachments,
+        contextReferences,
         updatedAt: new Date().toISOString(),
       };
     }
@@ -258,6 +286,7 @@ export function useChatComposerState(
         prevMatchesConversation &&
         prev.draft === nextState.draft &&
         prev.attachments.length === nextState.attachments.length &&
+        prev.contextReferences.length === nextState.contextReferences.length &&
         prev.attachments.every(
           (item, index) =>
             item.fileID === nextState.attachments[index]?.fileID &&
@@ -266,6 +295,13 @@ export function useChatComposerState(
             item.sizeBytes === nextState.attachments[index]?.sizeBytes &&
             item.processingStatus === nextState.attachments[index]?.processingStatus &&
             item.processingReady === nextState.attachments[index]?.processingReady,
+        ) &&
+        prev.contextReferences.every(
+          (item, index) =>
+            item.type === nextState.contextReferences[index]?.type &&
+            item.repositoryID === nextState.contextReferences[index]?.repositoryID &&
+            item.branch === nextState.contextReferences[index]?.branch &&
+            item.pageKey === nextState.contextReferences[index]?.pageKey,
         )
       ) {
         return prev;
@@ -284,7 +320,7 @@ export function useChatComposerState(
       ComposerStorageOps.removeEntry(state.conversationKey);
       return;
     }
-    ComposerStorageOps.writeEntry(state.conversationKey, state.draft, state.attachments);
+    ComposerStorageOps.writeEntry(state.conversationKey, state.draft, state.attachments, state.contextReferences);
   }, [hydratedConversationKey, preserveDrafts, state]);
 
   const visibleState = state.conversationKey === conversationKey ? state : createEmptyComposerState(conversationKey);
@@ -307,6 +343,17 @@ export function useChatComposerState(
       attachments:
         typeof value === "function"
           ? value(prev.conversationKey === conversationKey ? prev.attachments : [])
+          : value,
+    }));
+  }, [conversationKey]);
+
+  const setContextReferences = React.useCallback((value: React.SetStateAction<PendingCodeContextReference[]>) => {
+    setHydratedConversationKey(conversationKey);
+    setState((prev) => ({
+      ...(prev.conversationKey === conversationKey ? prev : createEmptyComposerState(conversationKey)),
+      contextReferences:
+        typeof value === "function"
+          ? value(prev.conversationKey === conversationKey ? prev.contextReferences : [])
           : value,
     }));
   }, [conversationKey]);
@@ -339,8 +386,10 @@ export function useChatComposerState(
     conversationKey: visibleState.conversationKey,
     draft: visibleState.draft,
     attachments: visibleState.attachments,
+    contextReferences: visibleState.contextReferences,
     setDraft,
     setAttachments,
+    setContextReferences,
     appendAttachmentsForKey,
   };
 }

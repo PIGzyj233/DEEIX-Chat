@@ -8,6 +8,7 @@ import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import type {
   ChatModelOption,
   PendingAttachment,
+  PendingCodeContextReference,
   PendingExchange,
 } from "@/features/chat/types/chat-runtime";
 import type {
@@ -30,6 +31,7 @@ export function useChatSubmitStream({
   options,
   draft,
   attachments,
+  contextReferences,
   maxFilesPerMessage,
   uploading,
   restoreDraftOnFailure,
@@ -40,6 +42,7 @@ export function useChatSubmitStream({
   replaceMessage,
   setDraft,
   setAttachments,
+  setContextReferences,
   releaseAttachments,
   pendingExchange,
   setPendingExchange,
@@ -67,6 +70,7 @@ export function useChatSubmitStream({
   options: ConversationOptions;
   draft: string;
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   maxFilesPerMessage: number;
   uploading: boolean;
   restoreDraftOnFailure: boolean;
@@ -77,6 +81,7 @@ export function useChatSubmitStream({
   replaceMessage: (message: MessageDTO) => void;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   setAttachments: React.Dispatch<React.SetStateAction<PendingAttachment[]>>;
+  setContextReferences: React.Dispatch<React.SetStateAction<PendingCodeContextReference[]>>;
   releaseAttachments: (items: PendingAttachment[]) => void;
   pendingExchange: PendingExchange | null;
   setPendingExchange: React.Dispatch<React.SetStateAction<PendingExchange | null>>;
@@ -108,6 +113,7 @@ export function useChatSubmitStream({
     options,
     draft,
     attachments,
+    contextReferences,
     maxFilesPerMessage,
     uploading,
     restoreDraftOnFailure,
@@ -118,6 +124,7 @@ export function useChatSubmitStream({
     replaceMessage,
     setDraft,
     setAttachments,
+    setContextReferences,
     releaseAttachments,
     pendingExchange,
     setPendingExchange,

@@ -375,6 +375,7 @@
     "closeHint": "关闭提示",
     "previewAttachment": "预览附件 {name}",
     "removeAttachment": "移除附件 {name}",
+    "removeCodeContext": "移除代码上下文 {name}",
     "uploadingAttachment": "上传中 {name}",
     "ragDisabledTitle": "该文件已关闭 RAG，将以全文注入（消耗更多 Token）",
     "ragOff": "RAG 关",
@@ -424,6 +425,7 @@
       "fileFallback": "文件",
       "sections": {
         "file": "文件",
+        "codebase": "Wiki",
         "tool": "MCP",
         "model": "模型",
         "skill": "Skills",

@@ -66,30 +66,31 @@ type basicServiceBillingContext struct {
 
 // Service 封装会话业务能力。
 type Service struct {
-	cfg               *config.Runtime
-	repo              repository.ConversationRepository
-	cache             repository.ConversationCacheRepository
-	routeResolver     routeResolver
-	memoryRecorder    memoryRecorder
-	mcpRepo           repository.MCPRepository
-	llmClient         *llm.Client
-	mcpClient         *mcp.Client
-	uploadSvc         *appupload.Service
-	compactSvc        *appcompact.Service
-	embeddingSvc      *appembedding.Service
-	processingSvc     *appprocessing.Service
-	extractSvc        *extraction.Service
-	ragSvc            *apprag.Service
-	skillResolver     skillResolver
-	billingSvc        *appbilling.Service
-	auditWriter       auditWriter
-	storeProvider     appstorage.Provider
-	logger            *zap.Logger
-	toolLimiters      sync.Map
-	generationStreams *generationStreamRegistry
-	snapshotCache     sync.Map // conversationID (uint) → *cachedSnapshot
-	userMemCache      sync.Map // userID (uint) → *cachedUserMemories
-	userSettingCache  sync.Map // "userID:key" (string) → *cachedUserSetting
+	cfg                 *config.Runtime
+	repo                repository.ConversationRepository
+	cache               repository.ConversationCacheRepository
+	routeResolver       routeResolver
+	memoryRecorder      memoryRecorder
+	mcpRepo             repository.MCPRepository
+	llmClient           *llm.Client
+	mcpClient           *mcp.Client
+	uploadSvc           *appupload.Service
+	compactSvc          *appcompact.Service
+	embeddingSvc        *appembedding.Service
+	processingSvc       *appprocessing.Service
+	extractSvc          *extraction.Service
+	ragSvc              *apprag.Service
+	skillResolver       skillResolver
+	codeContextResolver codeContextResolver
+	billingSvc          *appbilling.Service
+	auditWriter         auditWriter
+	storeProvider       appstorage.Provider
+	logger              *zap.Logger
+	toolLimiters        sync.Map
+	generationStreams   *generationStreamRegistry
+	snapshotCache       sync.Map // conversationID (uint) → *cachedSnapshot
+	userMemCache        sync.Map // userID (uint) → *cachedUserMemories
+	userSettingCache    sync.Map // "userID:key" (string) → *cachedUserSetting
 }
 
 func (s *Service) llmAttribution() (string, string) {
@@ -127,6 +128,39 @@ type AttachmentInput struct {
 	ContextMode            string
 }
 
+// ContextReferenceInput 表示用户显式选择的非文件上下文引用。
+type ContextReferenceInput struct {
+	Type           string `json:"type"`
+	RepositoryID   string `json:"repositoryID"`
+	RepositoryName string `json:"repositoryName,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+	PageKey        string `json:"pageKey,omitempty"`
+	Title          string `json:"title,omitempty"`
+}
+
+type CodeContextItem struct {
+	Reference ContextReferenceInput
+	Title     string
+	Content   string
+	Mode      string
+	HitCount  int
+}
+
+type CodeContextResolveInput struct {
+	UserID     uint
+	Query      string
+	References []ContextReferenceInput
+}
+
+type CodeContextResolveResult struct {
+	Items   []CodeContextItem
+	Skipped []CodeContextItem
+}
+
+type codeContextResolver interface {
+	ResolveCodeContext(ctx context.Context, input CodeContextResolveInput) (CodeContextResolveResult, error)
+}
+
 // SendMessageInput 定义消息发送请求。
 type SendMessageInput struct {
 	UserID                  uint
@@ -138,6 +172,7 @@ type SendMessageInput struct {
 	Options                 map[string]interface{}
 	ClientRunID             string
 	FileIDs                 []string
+	ContextReferences       []ContextReferenceInput
 	SelectedToolIDs         []uint
 	SkillIDs                []uint
 	HTMLVisualPromptEnabled bool
@@ -153,6 +188,11 @@ type SendMessageInput struct {
 // SetSkillResolver 注入会话技能解析器。
 func (s *Service) SetSkillResolver(resolver skillResolver) {
 	s.skillResolver = resolver
+}
+
+// SetCodeContextResolver 注入代码库上下文解析器。
+func (s *Service) SetCodeContextResolver(resolver codeContextResolver) {
+	s.codeContextResolver = resolver
 }
 
 // SendMessageResult 返回用户消息与 AI 消息。

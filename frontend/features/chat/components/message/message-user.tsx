@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CircleAlert } from "lucide-react";
+import { BookOpenText, CircleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useTranslations } from "next-intl";
 
@@ -30,6 +30,7 @@ const USER_MESSAGE_EXPAND_TRANSITION = {
 };
 const EDIT_MESSAGE_MENTION_KINDS: readonly ChatMentionMenuKind[] = ["model", "prompt"];
 const EDIT_MESSAGE_EMPTY_ATTACHMENTS = [];
+const EDIT_MESSAGE_EMPTY_CONTEXT_REFERENCES = [];
 const EDIT_MESSAGE_EMPTY_TOOLS = [];
 const EDIT_MESSAGE_EMPTY_TOOL_IDS = [];
 
@@ -162,6 +163,7 @@ export function ChatMessageUser({
     select: selectMentionItem,
   } = useChatMentionMenu({
     attachments: EDIT_MESSAGE_EMPTY_ATTACHMENTS,
+    contextReferences: EDIT_MESSAGE_EMPTY_CONTEXT_REFERENCES,
     availableTools: EDIT_MESSAGE_EMPTY_TOOLS,
     defaultFileLabel: "",
     disabled: busy || readOnly || !isEditing,
@@ -178,6 +180,7 @@ export function ChatMessageUser({
     toolsDisabled: true,
     onDraftChange: setEditingValue,
     onFileSelect: () => undefined,
+    onCodeContextSelect: () => undefined,
     onModelCatalogRefresh,
     onModelChange,
     placementPreference: "bottom",
@@ -270,6 +273,20 @@ export function ChatMessageUser({
           loadContent={attachmentContentLoader}
           allowDownload={!readOnly}
         />
+      ) : null}
+      {item.contextReferences && item.contextReferences.length > 0 ? (
+        <div className="flex max-w-[70%] flex-wrap justify-end gap-1.5 max-sm:max-w-[88%]">
+          {item.contextReferences.map((reference) => (
+            <span
+              key={`${reference.type}:${reference.repositoryID}:${reference.branch ?? ""}:${reference.pageKey ?? ""}`}
+              className="inline-flex h-7 max-w-64 items-center gap-1.5 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary"
+              title={[reference.repositoryName, reference.branch, reference.pageKey].filter(Boolean).join(" / ")}
+            >
+              <BookOpenText className="size-3.5 shrink-0" strokeWidth={1.7} />
+              <span className="min-w-0 truncate">{reference.title || reference.repositoryName || reference.repositoryID}</span>
+            </span>
+          ))}
+        </div>
       ) : null}
       <div
         className="chat-font-content min-w-0 max-w-[70%] overflow-hidden rounded-xl bg-muted/60 p-3 text-[15px] leading-8 text-foreground [overflow-wrap:anywhere] max-sm:max-w-[88%]"

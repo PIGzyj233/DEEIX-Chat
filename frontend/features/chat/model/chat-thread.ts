@@ -1,4 +1,4 @@
-import type { ChatAreaMessage, MessageAttachment } from "@/features/chat/types/messages";
+import type { ChatAreaMessage, MessageAttachment, MessageContextReference } from "@/features/chat/types/messages";
 import type { MessageDTO, UpstreamDebugInfo } from "@/shared/api/conversation.types";
 
 function parseAttachments(raw: string): MessageAttachment[] {
@@ -21,6 +21,34 @@ function parseAttachments(raw: string): MessageAttachment[] {
         processingErrorMessage: String(item.processing_error_message ?? ""),
       }))
       .filter((item) => item.fileID && item.fileName);
+  } catch {
+    return [];
+  }
+}
+
+function parseContextReferences(raw: string): MessageContextReference[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Record<string, unknown>[])
+      .map<MessageContextReference | null>((item) => {
+        const type = String(item.type ?? "");
+        const repositoryID = String(item.repositoryID ?? item.repository_id ?? "");
+        if ((type !== "code_repository" && type !== "code_wiki_page") || !repositoryID) {
+          return null;
+        }
+        const pageKey = String(item.pageKey ?? item.page_key ?? "");
+        return {
+          type,
+          repositoryID,
+          repositoryName: String(item.repositoryName ?? item.repository_name ?? ""),
+          branch: String(item.branch ?? ""),
+          pageKey: pageKey || undefined,
+          title: String(item.title ?? ""),
+        } satisfies MessageContextReference;
+      })
+      .filter((item): item is MessageContextReference => item !== null);
   } catch {
     return [];
   }
@@ -210,6 +238,10 @@ export function mapServerMessage(
   const parsedAttachments = parseAttachments(item.attachments);
   if (parsedAttachments.length > 0) {
     msg.attachments = parsedAttachments;
+  }
+  const parsedContextReferences = parseContextReferences(item.contextReferences);
+  if (parsedContextReferences.length > 0) {
+    msg.contextReferences = parsedContextReferences;
   }
   if (item.role === "user") {
     msg.inputTokens = item.inputTokens ?? 0;

@@ -1,5 +1,5 @@
-import type { ChatAreaMessage, ChatMessageProcessTrace, MessageAttachment } from "@/features/chat/types/messages";
-import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
+import type { ChatAreaMessage, ChatMessageProcessTrace, MessageAttachment, MessageContextReference } from "@/features/chat/types/messages";
+import type { PendingAttachment, PendingCodeContextReference } from "@/features/chat/types/chat-runtime";
 import type {
   MessageProcessTraceDTO,
   TraceBlockDTO,
@@ -10,6 +10,24 @@ export function toPendingAttachments(message: ChatAreaMessage | null | undefined
     return [];
   }
   return message.attachments.map(toPendingAttachment);
+}
+
+export function toPendingContextReferences(message: ChatAreaMessage | null | undefined): PendingCodeContextReference[] {
+  if (!message?.contextReferences || message.contextReferences.length === 0) {
+    return [];
+  }
+  return message.contextReferences.map(toPendingContextReference);
+}
+
+export function toPendingContextReference(item: MessageContextReference): PendingCodeContextReference {
+  const fallbackLabel = item.repositoryName || item.title || item.repositoryID;
+  return {
+    ...item,
+    label: item.type === "code_wiki_page" ? item.title || fallbackLabel : item.repositoryName || fallbackLabel,
+    description: item.type === "code_wiki_page"
+      ? [item.repositoryName, item.branch, item.pageKey].filter(Boolean).join(" / ")
+      : [item.branch, item.title].filter(Boolean).join(" / "),
+  };
 }
 
 export function toPendingAttachment(item: MessageAttachment): PendingAttachment {

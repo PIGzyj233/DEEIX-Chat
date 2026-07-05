@@ -21,6 +21,7 @@ import enPrompts from "@/i18n/messages/en-US/prompts.json";
 import enRecent from "@/i18n/messages/en-US/recent.json";
 import enSettings from "@/i18n/messages/en-US/settings.json";
 import enShare from "@/i18n/messages/en-US/share.json";
+import enWiki from "@/i18n/messages/en-US/wiki.json";
 import type { AppLocale } from "@/i18n/config";
 
 export type AppMessages = typeof DEFAULT_MESSAGES;
@@ -35,6 +36,7 @@ export const DEFAULT_MESSAGES = {
   announcements: enAnnouncements,
   recent: enRecent,
   share: enShare,
+  wiki: enWiki,
   files: enFiles,
   settings: enSettings,
   adminAnnouncements: enAdminAnnouncements,
@@ -66,6 +68,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     announcements,
     recent,
     share,
+    wiki,
     files,
     settings,
     adminAnnouncements,
@@ -90,6 +93,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     import("@/i18n/messages/zh-CN/announcements.json"),
     import("@/i18n/messages/zh-CN/recent.json"),
     import("@/i18n/messages/zh-CN/share.json"),
+    import("@/i18n/messages/zh-CN/wiki.json"),
     import("@/i18n/messages/zh-CN/files.json"),
     import("@/i18n/messages/zh-CN/settings.json"),
     import("@/i18n/messages/zh-CN/admin-announcements.json"),
@@ -116,6 +120,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     announcements: announcements.default,
     recent: recent.default,
     share: share.default,
+    wiki: wiki.default,
     files: files.default,
     settings: settings.default,
     adminAnnouncements: adminAnnouncements.default,

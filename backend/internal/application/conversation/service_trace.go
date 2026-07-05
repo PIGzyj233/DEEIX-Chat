@@ -31,6 +31,7 @@ const (
 	processTracePayloadStage        = "trace_stage"
 	processTracePayloadStages       = "trace_stages"
 	processTraceKindFileContext     = "file_context"
+	processTraceKindCodeContext     = "code_context"
 	processTraceKindRetrieval       = "content_retrieval"
 	processTraceKindCompaction      = "context_compaction"
 	processTraceStatusReady         = "ready"
@@ -1327,6 +1328,60 @@ func formatAttachmentProcessCounts(includedCount int, skippedCount int, included
 		parts = append(parts, fmt.Sprintf("未纳入 %d 个文件", skippedCount))
 	}
 	return strings.Join(parts, "，")
+}
+
+func buildCodeContextProcessTrace(result CodeContextResolveResult) (string, string, map[string]interface{}) {
+	included := len(result.Items)
+	skipped := len(result.Skipped)
+	refs := make([]map[string]interface{}, 0, included+skipped)
+	names := make([]string, 0, included)
+	for _, item := range result.Items {
+		ref := item.Reference
+		name := firstNonEmptyString(item.Title, ref.Title, ref.RepositoryName, ref.RepositoryID)
+		if name != "" {
+			names = append(names, name)
+		}
+		refs = append(refs, map[string]interface{}{
+			"type":          ref.Type,
+			"repository_id": ref.RepositoryID,
+			"repository":    ref.RepositoryName,
+			"branch":        ref.Branch,
+			"page_key":      ref.PageKey,
+			"title":         name,
+			"mode":          item.Mode,
+			"hit_count":     item.HitCount,
+			"status":        processTraceStatusReady,
+		})
+	}
+	for _, item := range result.Skipped {
+		ref := item.Reference
+		refs = append(refs, map[string]interface{}{
+			"type":          ref.Type,
+			"repository_id": ref.RepositoryID,
+			"repository":    ref.RepositoryName,
+			"branch":        ref.Branch,
+			"page_key":      ref.PageKey,
+			"title":         firstNonEmptyString(item.Title, ref.Title, ref.RepositoryName, ref.RepositoryID),
+			"mode":          item.Mode,
+			"status":        processTraceStatusSkipped,
+		})
+	}
+	summary := fmt.Sprintf("已纳入 %d 个代码上下文", included)
+	if skipped > 0 {
+		summary = fmt.Sprintf("已纳入 %d 个代码上下文，跳过 %d 个", included, skipped)
+	}
+	detailNames := traceNameScope(names)
+	markdown := formatTraceStep("代码上下文", fmt.Sprintf("已加载代码库 Wiki/检索上下文%s。", detailNames))
+	payload := map[string]interface{}{
+		processTracePayloadStage: map[string]interface{}{
+			"kind":           processTraceKindCodeContext,
+			"status":         processTraceStatusReady,
+			"included_count": included,
+			"skipped_count":  skipped,
+		},
+		"references": refs,
+	}
+	return summary, markdown, payload
 }
 
 func newAttachmentTraceFileRef(item AttachmentInput, fallbackName string) attachmentTraceFileRef {

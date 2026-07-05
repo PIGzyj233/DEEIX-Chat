@@ -46,6 +46,7 @@
     "search": "Search",
     "recent": "Recent",
     "files": "Files",
+    "wiki": "Wiki",
     "skillsPrompt": "Skills & Prompts",
     "searchTitle": "Search",
     "searchDescription": "Search by conversation ID, title, label, or model",

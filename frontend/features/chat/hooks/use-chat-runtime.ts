@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { PendingAttachment, PendingExchange } from "@/features/chat/types/chat-runtime";
+import type { PendingAttachment, PendingCodeContextReference, PendingExchange } from "@/features/chat/types/chat-runtime";
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
 import { useChatBranchState } from "@/features/chat/hooks/use-chat-branch-state";
 import { useChatSubmitStream } from "@/features/chat/hooks/use-chat-submit-stream";
@@ -27,6 +27,7 @@ export function useChatRuntime({
   options,
   draft,
   attachments,
+  contextReferences,
   maxFilesPerMessage,
   uploading,
   restoreDraftOnFailure,
@@ -37,6 +38,7 @@ export function useChatRuntime({
   replaceMessage,
   setDraft,
   setAttachments,
+  setContextReferences,
   releaseAttachments,
   activeGenerationRunsRef,
   failedGenerationRunsRef,
@@ -55,6 +57,7 @@ export function useChatRuntime({
   options: ConversationOptions;
   draft: string;
   attachments: PendingAttachment[];
+  contextReferences: PendingCodeContextReference[];
   maxFilesPerMessage: number;
   uploading: boolean;
   restoreDraftOnFailure: boolean;
@@ -65,6 +68,7 @@ export function useChatRuntime({
   replaceMessage: (message: MessageDTO) => void;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   setAttachments: React.Dispatch<React.SetStateAction<PendingAttachment[]>>;
+  setContextReferences: React.Dispatch<React.SetStateAction<PendingCodeContextReference[]>>;
   releaseAttachments: (items: PendingAttachment[]) => void;
   activeGenerationRunsRef?: React.RefObject<Set<string>>;
   failedGenerationRunsRef?: React.RefObject<Set<string>>;
@@ -98,6 +102,7 @@ export function useChatRuntime({
     options,
     draft,
     attachments,
+    contextReferences,
     maxFilesPerMessage,
     uploading,
     restoreDraftOnFailure,
@@ -108,6 +113,7 @@ export function useChatRuntime({
     replaceMessage,
     setDraft,
     setAttachments,
+    setContextReferences,
     releaseAttachments,
     pendingExchange,
     setPendingExchange,

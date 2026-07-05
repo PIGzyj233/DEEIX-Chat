@@ -1,0 +1,17 @@
+{
+  "title": "Wiki",
+  "subtitle": "仓库代码 Wiki",
+  "branch": "分支",
+  "readerTitle": "选择 Wiki 页面",
+  "readerSubtitle": "选择仓库和页面",
+  "loadingRepositories": "正在加载仓库",
+  "loadingWiki": "正在加载 Wiki",
+  "emptyRepositories": "暂无仓库 Wiki",
+  "emptyWiki": "暂无 Wiki 内容",
+  "notReady": "Wiki 尚未就绪：{status}",
+  "errors": {
+    "signIn": "请重新登录后查看 Wiki。",
+    "repositories": "仓库加载失败",
+    "wiki": "Wiki 加载失败"
+  }
+}

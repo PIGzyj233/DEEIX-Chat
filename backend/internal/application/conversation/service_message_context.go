@@ -649,6 +649,7 @@ type userContextInput struct {
 	Snapshot            *snapshotContext
 	Memory              []domainmemory.UserMemory
 	RecallChunks        []domainconversation.MessageChunk
+	CodeContext         []CodeContextItem
 }
 
 type snapshotContext struct {
@@ -741,7 +742,8 @@ func injectUserContext(
 		len(input.HistoricalArtifacts) == 0 &&
 		input.Snapshot == nil &&
 		len(input.Memory) == 0 &&
-		len(input.RecallChunks) == 0 {
+		len(input.RecallChunks) == 0 &&
+		len(input.CodeContext) == 0 {
 		return messages
 	}
 
@@ -846,6 +848,7 @@ type userContextXML struct {
 	evidence []string
 	rag      []string
 	recall   []string
+	codebase []string
 }
 
 func (x userContextXML) empty() bool {
@@ -854,7 +857,8 @@ func (x userContextXML) empty() bool {
 		len(x.files) == 0 &&
 		len(x.evidence) == 0 &&
 		len(x.rag) == 0 &&
-		len(x.recall) == 0
+		len(x.recall) == 0 &&
+		len(x.codebase) == 0
 }
 
 func buildUserContextXML(input userContextInput) userContextXML {
@@ -864,6 +868,7 @@ func buildUserContextXML(input userContextInput) userContextXML {
 		evidence: formatHistoricalEvidenceContext(input.HistoricalArtifacts),
 		rag:      formatRAGFileContext(input.RAGChunks),
 		recall:   formatRecallContext(input.RecallChunks),
+		codebase: formatCodeContext(input.CodeContext),
 	}
 }
 
@@ -1000,6 +1005,11 @@ func buildUserContextPrompt(userRequest string, contextXML userContextXML) strin
 		builder.WriteString("\n<recall>\n")
 		builder.WriteString(strings.Join(contextXML.recall, "\n"))
 		builder.WriteString("\n</recall>")
+	}
+	if len(contextXML.codebase) > 0 {
+		builder.WriteString("\n<codebase>\n")
+		builder.WriteString(strings.Join(contextXML.codebase, "\n"))
+		builder.WriteString("\n</codebase>")
 	}
 	builder.WriteString("\n</ctx>")
 

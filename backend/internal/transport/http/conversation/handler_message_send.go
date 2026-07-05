@@ -92,6 +92,7 @@ func (h *Handler) parseSendMessageInput(c *gin.Context) (appconversation.SendMes
 		Options:                 req.Options,
 		ClientRunID:             req.ClientRunID,
 		FileIDs:                 req.FileIDs,
+		ContextReferences:       req.ContextReferences,
 		SelectedToolIDs:         req.SelectedToolIDs,
 		SkillIDs:                req.SkillIDs,
 		HTMLVisualPromptEnabled: req.HTMLVisualPromptEnabled,
@@ -283,6 +284,8 @@ func handleSendMessageError(c *gin.Context, err error) {
 		response.Error(c, http.StatusNotFound, "conversation not found")
 	case errors.Is(err, appconversation.ErrInvalidFileReference):
 		response.Error(c, http.StatusBadRequest, "invalid file reference")
+	case errors.Is(err, appconversation.ErrInvalidContextReference):
+		response.Error(c, http.StatusBadRequest, "invalid context reference")
 	case errors.Is(err, appconversation.ErrTooManyMessageFiles):
 		response.Error(c, http.StatusBadRequest, "too many files in one message")
 	case errors.Is(err, appconversation.ErrTooManySelectedTools):
