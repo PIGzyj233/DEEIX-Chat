@@ -98,6 +98,10 @@ type codeContextResolverAdapter struct {
 	service *appcodebase.Service
 }
 
+type codebaseToolProviderAdapter struct {
+	service *appcodebase.Service
+}
+
 func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, input conversation.CodeContextResolveInput) (conversation.CodeContextResolveResult, error) {
 	if r.service == nil {
 		return conversation.CodeContextResolveResult{}, conversation.ErrInvalidContextReference
@@ -117,13 +121,13 @@ func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, inpu
 			branch = strings.TrimSpace(repo.DefaultBranch)
 		}
 		ref.Branch = branch
-		index, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
-		if err != nil {
-			result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
-			continue
-		}
 		switch ref.Type {
 		case "code_wiki_page":
+			index, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
+			if err != nil {
+				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+				continue
+			}
 			page, _, err := r.service.GetWikiPage(ctx, input.UserID, repo.PublicID, branch, ref.PageKey)
 			if err != nil || page == nil || strings.TrimSpace(page.Markdown) == "" {
 				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
@@ -140,6 +144,15 @@ func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, inpu
 				HitCount:  1,
 			})
 		case "code_repository":
+			index, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
+			if err != nil {
+				result.Items = append(result.Items, conversation.CodeContextItem{
+					Reference: ref,
+					Title:     repo.Name,
+					Mode:      "repo_tooling",
+				})
+				continue
+			}
 			retrieved, err := r.service.RetrieveForQuery(ctx, domaincodebase.RetrieveCodeInput{
 				UserID:  input.UserID,
 				IndexID: index.ID,
@@ -147,12 +160,24 @@ func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, inpu
 				TopK:    8,
 			})
 			if err != nil {
-				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
+				result.Items = append(result.Items, conversation.CodeContextItem{
+					Reference: ref,
+					Title:     repo.Name,
+					Mode:      "repo_tooling",
+				})
 				continue
 			}
 			content := formatResolvedCodeContext(repo.Name, branch, retrieved)
 			if strings.TrimSpace(content) == "" {
-				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref, Mode: retrieved.Mode})
+				mode := strings.TrimSpace(retrieved.Mode)
+				if mode == "" {
+					mode = "repo_tooling"
+				}
+				result.Items = append(result.Items, conversation.CodeContextItem{
+					Reference: ref,
+					Title:     repo.Name,
+					Mode:      mode,
+				})
 				continue
 			}
 			result.Items = append(result.Items, conversation.CodeContextItem{
@@ -167,6 +192,34 @@ func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, inpu
 		}
 	}
 	return result, nil
+}
+
+func (r codebaseToolProviderAdapter) ResolveCodebaseTools(ctx context.Context, input conversation.CodebaseToolResolveInput) ([]llm.ToolDefinition, error) {
+	if r.service == nil {
+		return nil, nil
+	}
+	refs := make([]appcodebase.ToolReference, 0, len(input.References))
+	for _, ref := range input.References {
+		refs = append(refs, appcodebase.ToolReference{
+			Type:         ref.Type,
+			RepositoryID: ref.RepositoryID,
+			Branch:       ref.Branch,
+		})
+	}
+	return r.service.ResolveReadOnlyTools(ctx, input.UserID, refs)
+}
+
+func (r codebaseToolProviderAdapter) ExecuteCodebaseTool(ctx context.Context, input conversation.CodebaseToolExecuteInput) (string, error) {
+	if r.service == nil {
+		return "", fmt.Errorf("codebase tool provider is not configured")
+	}
+	return r.service.ExecuteReadOnlyTool(ctx, appcodebase.ToolExecuteInput{
+		UserID:         input.UserID,
+		ConversationID: input.ConversationID,
+		RequestID:      input.RequestID,
+		ToolName:       input.ToolName,
+		ArgumentsJSON:  input.ArgumentsJSON,
+	})
 }
 
 func formatResolvedCodeContext(repoName string, branch string, retrieved domaincodebase.RetrieveCodeResult) string {
@@ -419,6 +472,7 @@ func NewApp() (*App, error) {
 	codebaseRepo := codebaserepo.NewRepo(db)
 	codebaseService := appcodebase.NewServiceWithRuntimeAndLLM(runtimeCfg, codebaseRepo, embedClient, channelService, llmClient, log)
 	conversationService.SetCodeContextResolver(codeContextResolverAdapter{service: codebaseService})
+	conversationService.SetCodebaseToolProvider(codebaseToolProviderAdapter{service: codebaseService})
 	codebaseHandler := codebasehttp.NewHandler(codebaseService)
 	codebaseModule := codebasehttp.NewModule(codebaseHandler)
 

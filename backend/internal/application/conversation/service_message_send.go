@@ -703,7 +703,7 @@ func (s *Service) sendMessageInternal(
 			messageTraceStatusStreaming,
 		)
 	}
-	toolRuntime := s.resolveSelectedToolRuntime(ctx, input.SelectedToolIDs)
+	toolRuntime := s.resolveSelectedToolRuntime(ctx, input.UserID, input.SelectedToolIDs, codeContextRefs)
 	promptPlan := buildPromptPlan(ctx, promptPlanInput{
 		BaseMessages:      llmMessages,
 		StableAttachments: stableFullContextAttachments,
@@ -1083,9 +1083,7 @@ func (s *Service) sendMessageInternal(
 			ToolCalls:      upstreamOutput.ToolCalls,
 			ToolCallLimit:  remainingToolCalls,
 			TraceRecorder:  traceRecorder,
-			ToolNameMap:    toolRuntime.nameMap,
-			MCPConfigs:     toolRuntime.mcpConfigs,
-			ToolSchemas:    toolRuntime.schemas,
+			Bindings:       toolRuntime.bindings,
 			Ledger:         toolLedger,
 		})
 		toolSpan.SetAttributes(

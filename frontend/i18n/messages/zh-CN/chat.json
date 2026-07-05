@@ -425,7 +425,7 @@
       "fileFallback": "文件",
       "sections": {
         "file": "文件",
-        "codebase": "Wiki",
+        "codebase": "代码库",
         "tool": "MCP",
         "model": "模型",
         "skill": "Skills",

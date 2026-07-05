@@ -108,6 +108,64 @@ func TestCloneChecksOutWorktreeAndInitializesSubmodules(t *testing.T) {
 	assertFileExists(t, filepath.Join(result.LocalPath, "deps/sub/sub.txt"))
 }
 
+func TestEnsureDetachedWorktreeKeepsBranchesIsolated(t *testing.T) {
+	requireGit(t)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+
+	tmp := t.TempDir()
+	remoteRepo := filepath.Join(tmp, "remote")
+	initGitRepo(t, remoteRepo)
+	writeFile(t, filepath.Join(remoteRepo, "README.md"), "main branch\n")
+	runGitTestCommand(t, remoteRepo, "add", "README.md")
+	runGitTestCommand(t, remoteRepo, "commit", "-m", "add main readme")
+
+	runGitTestCommand(t, remoteRepo, "checkout", "-b", "dev")
+	writeFile(t, filepath.Join(remoteRepo, "README.md"), "dev branch\n")
+	runGitTestCommand(t, remoteRepo, "commit", "-am", "update dev readme")
+	runGitTestCommand(t, remoteRepo, "checkout", "main")
+
+	client := NewGitClient(filepath.Join(tmp, "clones"))
+	result, err := client.Clone(context.Background(), remoteRepo, "repo", "")
+	if err != nil {
+		t.Fatalf("clone repository: %v", err)
+	}
+	if err := client.Fetch(context.Background(), result.LocalPath, ""); err != nil {
+		t.Fatalf("fetch repository: %v", err)
+	}
+	mainCommit, err := client.ResolveRefCommit(context.Background(), result.LocalPath, "origin/main")
+	if err != nil {
+		t.Fatalf("resolve main commit: %v", err)
+	}
+	devCommit, err := client.ResolveRefCommit(context.Background(), result.LocalPath, "origin/dev")
+	if err != nil {
+		t.Fatalf("resolve dev commit: %v", err)
+	}
+
+	mainWorktree, err := client.EnsureDetachedWorktree(context.Background(), result.LocalPath, "repo", "main", mainCommit, "")
+	if err != nil {
+		t.Fatalf("prepare main worktree: %v", err)
+	}
+	devWorktree, err := client.EnsureDetachedWorktree(context.Background(), result.LocalPath, "repo", "dev", devCommit, "")
+	if err != nil {
+		t.Fatalf("prepare dev worktree: %v", err)
+	}
+
+	mainContent, err := os.ReadFile(filepath.Join(mainWorktree, "README.md"))
+	if err != nil {
+		t.Fatalf("read main worktree file: %v", err)
+	}
+	devContent, err := os.ReadFile(filepath.Join(devWorktree, "README.md"))
+	if err != nil {
+		t.Fatalf("read dev worktree file: %v", err)
+	}
+	if strings.TrimSpace(string(mainContent)) != "main branch" {
+		t.Fatalf("expected main worktree content, got %q", string(mainContent))
+	}
+	if strings.TrimSpace(string(devContent)) != "dev branch" {
+		t.Fatalf("expected dev worktree content, got %q", string(devContent))
+	}
+}
+
 func assertBranches(t *testing.T, got []string, want []string) {
 	t.Helper()
 	if len(got) != len(want) {

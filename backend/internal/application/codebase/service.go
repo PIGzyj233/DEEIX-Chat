@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/channel"
@@ -32,6 +33,9 @@ type gitOperations interface {
 	Clone(ctx context.Context, remoteURL, repoPublicID, sshKeyPEM string) (*CloneResult, error)
 	Fetch(ctx context.Context, localPath, sshKeyPEM string) error
 	LsRemote(ctx context.Context, remoteURL, sshKeyPEM string) (*RemoteRefs, error)
+	ResolveRefCommit(ctx context.Context, localPath, ref string) (string, error)
+	EnsureDetachedWorktree(ctx context.Context, localPath, repoPublicID, branch, commit, sshKeyPEM string) (string, error)
+	RemoveWorktrees(repoPublicID string) error
 }
 
 type codebaseRouteResolver interface {
@@ -48,6 +52,8 @@ type Service struct {
 	routeResolver codebaseRouteResolver
 	llmClient     llmGenerator
 	log           *zap.Logger
+	toolLocks     sync.Map
+	toolFetches   sync.Map
 }
 
 // CreateInput 定义创建代码仓库的输入。
@@ -248,6 +254,13 @@ func (s *Service) DeleteRepository(ctx context.Context, userID uint, publicID st
 // 且位于 repos 根目录之下时才执行删除。
 func (s *Service) removeLocalClone(codeRepo *domaincodebase.CodeRepository) {
 	localPath := strings.TrimSpace(codeRepo.LocalPath)
+	if s.gitClient != nil {
+		if err := s.gitClient.RemoveWorktrees(codeRepo.PublicID); err != nil {
+			s.log.Warn("remove repository worktrees failed",
+				zap.String("public_id", codeRepo.PublicID),
+				zap.Error(err))
+		}
+	}
 	if localPath == "" {
 		return
 	}

@@ -10,7 +10,6 @@ import (
 
 	model "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/conversation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/llm"
-	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/mcp"
 )
 
 const (
@@ -34,9 +33,7 @@ type executeAssistantToolCallsInput struct {
 	ToolCalls      []llm.ToolCall
 	ToolCallLimit  int
 	TraceRecorder  *messageTraceRecorder
-	ToolNameMap    map[string]string
-	MCPConfigs     map[string]mcp.CallConfig
-	ToolSchemas    map[string]json.RawMessage
+	Bindings       map[string]assistantToolBinding
 	Ledger         *toolExecutionLedger
 }
 
@@ -77,7 +74,7 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 	}
 	executedToolCalls := append([]llm.ToolCall(nil), toolCalls...)
 	if input.TraceRecorder != nil {
-		summary, markdown, payload := buildToolTrace(buildRequestedToolCallRows(toolCalls, input.ToolNameMap, input.RunID))
+		summary, markdown, payload := buildToolTrace(buildRequestedToolCallRows(toolCalls, input.Bindings, input.RunID))
 		input.TraceRecorder.syncToolSection(summary, markdown, payload, messageTraceStatusStreaming)
 	}
 
@@ -85,14 +82,15 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 	var fatalErr error
 	for i, item := range toolCalls {
 		modelToolName := strings.TrimSpace(item.ToolName)
-		executionToolName := resolveExecutionToolName(modelToolName, input.ToolNameMap)
+		binding, bindingOK := resolveToolBinding(modelToolName, input.Bindings)
+		executionToolName := resolveExecutionToolName(modelToolName, binding)
 		row := model.ToolCall{
 			MessageID:      input.MessageID,
 			ConversationID: input.ConversationID,
 			UserID:         input.UserID,
 			RunID:          input.RunID,
 			ToolCallID:     strings.TrimSpace(item.ToolCallID),
-			ToolType:       normalizeToolType(item.ToolType),
+			ToolType:       resolveToolCallType(item.ToolType, binding, bindingOK),
 			ToolName:       executionToolName,
 			Status:         "requested",
 			LatencyMS:      0,
@@ -101,8 +99,7 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 			ErrorJSON:      "",
 		}
 
-		mcpConfig := resolveMCPConfig(modelToolName, input.MCPConfigs)
-		if mcpConfig == nil {
+		if !bindingOK {
 			row.Status = "error"
 			row.ErrorJSON = toolNotEnabledForRunMessage(modelToolName)
 			slots[i] = toolExecutionSlot{
@@ -118,7 +115,7 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 			continue
 		}
 
-		normalizedInput, validationErr := normalizeToolArguments(row.InputJSON, input.ToolSchemas[modelToolName])
+		normalizedInput, validationErr := normalizeToolArguments(row.InputJSON, binding.schema)
 		if validationErr != nil {
 			row.Status = "error"
 			row.ErrorJSON = validationErr.Error()
@@ -151,7 +148,7 @@ func (s *Service) executeAssistantToolCalls(ctx context.Context, input executeAs
 			RequestID:      strings.TrimSpace(input.RequestID),
 			ToolName:       row.ToolName,
 			ArgumentsJSON:  row.InputJSON,
-			MCPConfig:      mcpConfig,
+			Binding:        binding,
 		})
 		row.LatencyMS = time.Since(toolStartedAt).Milliseconds()
 		if row.LatencyMS < 0 {
@@ -213,15 +210,16 @@ func toolExecutionHasError(rows []model.ToolCall) bool {
 	return false
 }
 
-func buildRequestedToolCallRows(toolCalls []llm.ToolCall, toolNameMap map[string]string, runID string) []model.ToolCall {
+func buildRequestedToolCallRows(toolCalls []llm.ToolCall, bindings map[string]assistantToolBinding, runID string) []model.ToolCall {
 	rows := make([]model.ToolCall, 0, len(toolCalls))
 	for _, item := range toolCalls {
 		modelToolName := strings.TrimSpace(item.ToolName)
+		binding, ok := resolveToolBinding(modelToolName, bindings)
 		rows = append(rows, model.ToolCall{
 			RunID:      runID,
 			ToolCallID: strings.TrimSpace(item.ToolCallID),
-			ToolType:   normalizeToolType(item.ToolType),
-			ToolName:   resolveExecutionToolName(modelToolName, toolNameMap),
+			ToolType:   resolveToolCallType(item.ToolType, binding, ok),
+			ToolName:   resolveExecutionToolName(modelToolName, binding),
 			Status:     "requested",
 			InputJSON:  strings.TrimSpace(item.ArgumentsJSON),
 		})
@@ -546,25 +544,34 @@ func canonicalToolArguments(raw string) string {
 	return string(normalized)
 }
 
-func resolveExecutionToolName(toolName string, toolNameMap map[string]string) string {
+func resolveExecutionToolName(toolName string, binding assistantToolBinding) string {
 	value := strings.TrimSpace(toolName)
 	if value == "" {
 		return ""
 	}
-	if mapped := strings.TrimSpace(toolNameMap[value]); mapped != "" {
+	if mapped := strings.TrimSpace(binding.executionName); mapped != "" {
 		return mapped
 	}
 	return value
 }
 
-func resolveMCPConfig(toolName string, configs map[string]mcp.CallConfig) *mcp.CallConfig {
+func resolveToolBinding(toolName string, bindings map[string]assistantToolBinding) (assistantToolBinding, bool) {
 	value := strings.TrimSpace(toolName)
-	if value == "" || len(configs) == 0 {
-		return nil
+	if value == "" || len(bindings) == 0 {
+		return assistantToolBinding{}, false
 	}
-	cfg, ok := configs[value]
-	if !ok {
-		return nil
+	binding, ok := bindings[value]
+	return binding, ok
+}
+
+func resolveToolCallType(raw string, binding assistantToolBinding, ok bool) string {
+	if ok {
+		switch binding.executionKind {
+		case assistantToolExecutionKindMCP:
+			return "mcp"
+		case assistantToolExecutionKindCodebase:
+			return "codebase"
+		}
 	}
-	return &cfg
+	return normalizeToolType(raw)
 }

@@ -7,7 +7,7 @@ import (
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/llm"
 )
 
-func TestInjectMCPToolGuidanceOnlyAddsPolicy(t *testing.T) {
+func TestInjectToolGuidanceOnlyAddsPolicy(t *testing.T) {
 	messages := []llm.Message{{Role: "user", Content: "搜索 DEEIX Chat"}}
 	runtime := selectedToolRuntime{
 		definitions: []llm.ToolDefinition{{
@@ -17,7 +17,7 @@ func TestInjectMCPToolGuidanceOnlyAddsPolicy(t *testing.T) {
 		}},
 	}
 
-	result := injectMCPToolGuidance(messages, runtime, "")
+	result := injectToolGuidance(messages, runtime, "")
 	if len(result) != 2 {
 		t.Fatalf("expected guidance message to be injected, got %#v", result)
 	}
@@ -34,17 +34,33 @@ func TestInjectMCPToolGuidanceOnlyAddsPolicy(t *testing.T) {
 	}
 }
 
-func TestInjectMCPToolGuidanceUsesCustomPrompt(t *testing.T) {
+func TestInjectToolGuidanceUsesCustomPrompt(t *testing.T) {
 	messages := []llm.Message{{Role: "user", Content: "搜索 DEEIX Chat"}}
 	runtime := selectedToolRuntime{
 		definitions: []llm.ToolDefinition{{Name: "bing_search"}},
 	}
 
-	result := injectMCPToolGuidance(messages, runtime, "Use MCP tools only after checking user intent.")
+	result := injectToolGuidance(messages, runtime, "Use MCP tools only after checking user intent.")
 	if len(result) != 2 {
 		t.Fatalf("expected guidance message to be injected, got %#v", result)
 	}
 	if result[0].Content != "Use MCP tools only after checking user intent." {
 		t.Fatalf("expected custom prompt, got %q", result[0].Content)
+	}
+}
+
+func TestInjectToolGuidanceAddsRepositoryHintForCodebaseTools(t *testing.T) {
+	runtime := selectedToolRuntime{
+		definitions: []llm.ToolDefinition{{Name: "repo_read"}},
+		bindings: map[string]assistantToolBinding{
+			"repo_read": {executionKind: assistantToolExecutionKindCodebase},
+		},
+	}
+	result := injectToolGuidance([]llm.Message{{Role: "user", Content: "看一下仓库结构"}}, runtime, "")
+	if len(result) != 2 {
+		t.Fatalf("expected guidance message to be injected, got %#v", result)
+	}
+	if !strings.Contains(result[0].Content, "Repository tools are read-only") {
+		t.Fatalf("expected repository tool hint, got %q", result[0].Content)
 	}
 }

@@ -405,8 +405,24 @@ function filesToItems(
   }));
 }
 
-function branchForRepository(repo: CodeRepositoryView): string {
-  return repo.defaultBranch || repo.allowedBranches[0] || "";
+function branchesForRepository(repo: CodeRepositoryView): string[] {
+  const seen = new Set<string>();
+  const branches: string[] = [];
+  const push = (value: string | undefined) => {
+    const normalized = value?.trim() ?? "";
+    if (!normalized || seen.has(normalized)) {
+      return;
+    }
+    seen.add(normalized);
+    branches.push(normalized);
+  };
+  push(repo.defaultBranch);
+  repo.allowedBranches.forEach(push);
+  return branches;
+}
+
+function defaultBranchForRepository(repo: CodeRepositoryView): string {
+  return branchesForRepository(repo)[0] ?? "";
 }
 
 function codeContextKey(reference: Pick<PendingCodeContextReference, "type" | "repositoryID" | "branch" | "pageKey">): string {
@@ -422,25 +438,28 @@ function codeContextItemsToMenuItems(
   const items: ChatMentionCodeContextMenuItem[] = [];
 
   for (const repo of repositories) {
-    const branch = branchForRepository(repo);
-    const repoReference: PendingCodeContextReference = {
-      type: "code_repository",
-      repositoryID: repo.id,
-      repositoryName: repo.name,
-      branch,
-      label: repo.name,
-      description: [branch, repo.description].filter(Boolean).join(" - "),
-    };
-    items.push({
-      id: `codebase:repo:${repo.id}:${branch}`,
-      kind: "codebase",
-      label: repoReference.label,
-      description: repoReference.description,
-      reference: repoReference,
-      selected: selectedKeys.has(codeContextKey(repoReference)),
-    });
+    const branches = branchesForRepository(repo);
+    for (const branch of branches) {
+      const repoReference: PendingCodeContextReference = {
+        type: "code_repository",
+        repositoryID: repo.id,
+        repositoryName: repo.name,
+        branch,
+        label: branch ? `${repo.name} @ ${branch}` : repo.name,
+        description: repo.description || branch,
+      };
+      items.push({
+        id: `codebase:repo:${repo.id}:${branch}`,
+        kind: "codebase",
+        label: repoReference.label,
+        description: repoReference.description,
+        reference: repoReference,
+        selected: selectedKeys.has(codeContextKey(repoReference)),
+      });
+    }
 
     for (const page of wikiPagesByRepositoryID.get(repo.id) ?? []) {
+      const branch = defaultBranchForRepository(repo);
       const pageReference: PendingCodeContextReference = {
         type: "code_wiki_page",
         repositoryID: repo.id,
@@ -813,7 +832,7 @@ export function useChatMentionMenu({
             .slice(0, 8);
           const wikiEntries = await Promise.all(
             repositories.slice(0, 4).map(async (repo) => {
-              const branch = branchForRepository(repo);
+              const branch = defaultBranchForRepository(repo);
               if (!branch) {
                 return [repo.id, [] as WikiPageView[]] as const;
               }

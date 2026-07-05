@@ -15,21 +15,45 @@ import (
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/security"
 )
 
-type selectedToolRuntime struct {
-	definitions []llm.ToolDefinition
-	nameMap     map[string]string
-	mcpConfigs  map[string]mcp.CallConfig
-	schemas     map[string]json.RawMessage
+type assistantToolExecutionKind string
+
+const (
+	assistantToolExecutionKindMCP      assistantToolExecutionKind = "mcp"
+	assistantToolExecutionKindCodebase assistantToolExecutionKind = "codebase"
+)
+
+type assistantToolBinding struct {
+	executionKind assistantToolExecutionKind
+	executionName string
+	schema        json.RawMessage
+	mcpConfig     mcp.CallConfig
 }
 
-func injectMCPToolGuidance(messages []llm.Message, runtime selectedToolRuntime, customPrompt string) []llm.Message {
+type selectedToolRuntime struct {
+	definitions []llm.ToolDefinition
+	bindings    map[string]assistantToolBinding
+}
+
+func (r selectedToolRuntime) hasExecutionKind(kind assistantToolExecutionKind) bool {
+	if len(r.bindings) == 0 {
+		return false
+	}
+	for _, binding := range r.bindings {
+		if binding.executionKind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func injectToolGuidance(messages []llm.Message, runtime selectedToolRuntime, customPrompt string) []llm.Message {
 	if len(runtime.definitions) == 0 {
 		return messages
 	}
 
 	content := strings.TrimSpace(customPrompt)
 	if content == "" {
-		content = defaultMCPToolGuidancePrompt()
+		content = defaultToolGuidancePrompt(runtime)
 	}
 
 	insertAt := 0
@@ -43,13 +67,16 @@ func injectMCPToolGuidance(messages []llm.Message, runtime selectedToolRuntime, 
 	return next
 }
 
-func defaultMCPToolGuidancePrompt() string {
+func defaultToolGuidancePrompt(runtime selectedToolRuntime) string {
 	var builder strings.Builder
 	builder.WriteString("# tool_use\n")
 	builder.WriteString("- Tools are declared separately via the API schema; follow that schema exactly.\n")
 	builder.WriteString("- Use tools only for external, realtime, private, or explicitly requested data.\n")
 	builder.WriteString("- Use the fewest useful calls; each call must add new information.\n")
 	builder.WriteString("- Do not repeat an identical failed call. Adjust arguments, use another tool, or answer from available evidence.\n")
+	if runtime.hasExecutionKind(assistantToolExecutionKindCodebase) {
+		builder.WriteString("- Repository tools are read-only. Prefer repo_find or repo_grep to locate files, then repo_read for exact contents.\n")
+	}
 	builder.WriteString("- If tools fail or lack enough data, state the gap in the final answer.\n")
 	builder.WriteString("- Do not expose raw tool JSON, internal fields, or tool logs unless the user asks.\n")
 	return strings.TrimSpace(builder.String())
@@ -125,23 +152,37 @@ func schemaFieldType(prop map[string]interface{}) string {
 	return ""
 }
 
-func (s *Service) resolveSelectedToolRuntime(ctx context.Context, toolIDs []uint) selectedToolRuntime {
-	if s.mcpRepo == nil || len(toolIDs) == 0 || !s.cfg.Snapshot().MCPEnable {
-		return selectedToolRuntime{}
+func (s *Service) resolveSelectedToolRuntime(
+	ctx context.Context,
+	userID uint,
+	toolIDs []uint,
+	refs []ContextReferenceInput,
+) selectedToolRuntime {
+	result := selectedToolRuntime{
+		definitions: make([]llm.ToolDefinition, 0),
+		bindings:    map[string]assistantToolBinding{},
+	}
+	usedNames := map[string]int{}
+	s.appendMCPToolBindings(ctx, toolIDs, &result, usedNames)
+	s.appendCodebaseToolBindings(ctx, userID, refs, &result, usedNames)
+	return result
+}
+
+func (s *Service) appendMCPToolBindings(
+	ctx context.Context,
+	toolIDs []uint,
+	result *selectedToolRuntime,
+	usedNames map[string]int,
+) {
+	if result == nil || s.mcpRepo == nil || len(toolIDs) == 0 || !s.cfg.Snapshot().MCPEnable {
+		return
 	}
 	tools, err := s.mcpRepo.ListToolsByIDs(ctx, uniqueToolIDs(toolIDs))
 	if err != nil || len(tools) == 0 {
-		return selectedToolRuntime{}
+		return
 	}
 
 	cfg := s.cfg.Snapshot()
-	result := selectedToolRuntime{
-		definitions: make([]llm.ToolDefinition, 0, len(tools)),
-		nameMap:     map[string]string{},
-		mcpConfigs:  map[string]mcp.CallConfig{},
-		schemas:     map[string]json.RawMessage{},
-	}
-	usedNames := map[string]int{}
 	serverCache := map[uint]*domainmcp.Server{}
 	for _, tool := range tools {
 		if tool.Status != "active" {
@@ -176,16 +217,61 @@ func (s *Service) resolveSelectedToolRuntime(ctx context.Context, toolIDs []uint
 			Description: strings.TrimSpace(tool.Description),
 			InputSchema: schema,
 		})
-		result.nameMap[modelName] = tool.Name
-		result.schemas[modelName] = schema
-		result.mcpConfigs[modelName] = mcp.CallConfig{
-			BaseURL:   server.BaseURL,
-			AuthToken: token,
-			TimeoutMS: cfg.MCPToolTimeoutSeconds * 1000,
-			Headers:   headers,
+		result.bindings[modelName] = assistantToolBinding{
+			executionKind: assistantToolExecutionKindMCP,
+			executionName: tool.Name,
+			schema:        schema,
+			mcpConfig: mcp.CallConfig{
+				BaseURL:   server.BaseURL,
+				AuthToken: token,
+				TimeoutMS: cfg.MCPToolTimeoutSeconds * 1000,
+				Headers:   headers,
+			},
 		}
 	}
-	return result
+}
+
+func (s *Service) appendCodebaseToolBindings(
+	ctx context.Context,
+	userID uint,
+	refs []ContextReferenceInput,
+	result *selectedToolRuntime,
+	usedNames map[string]int,
+) {
+	if result == nil || s.codebaseToolProvider == nil || len(refs) == 0 {
+		return
+	}
+	definitions, err := s.codebaseToolProvider.ResolveCodebaseTools(ctx, CodebaseToolResolveInput{
+		UserID:     userID,
+		References: refs,
+	})
+	if err != nil || len(definitions) == 0 {
+		return
+	}
+	for _, definition := range definitions {
+		baseName := strings.TrimSpace(definition.Name)
+		if baseName == "" {
+			continue
+		}
+		modelName := uniqueModelToolName(llm.NormalizeToolName(baseName), usedNames)
+		if modelName == "" {
+			continue
+		}
+		schema := json.RawMessage(strings.TrimSpace(string(definition.InputSchema)))
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object","properties":{}}`)
+		}
+		result.definitions = append(result.definitions, llm.ToolDefinition{
+			Name:        modelName,
+			Description: strings.TrimSpace(definition.Description),
+			InputSchema: schema,
+		})
+		result.bindings[modelName] = assistantToolBinding{
+			executionKind: assistantToolExecutionKindCodebase,
+			executionName: baseName,
+			schema:        schema,
+		}
+	}
 }
 
 func uniqueToolIDs(items []uint) []uint {

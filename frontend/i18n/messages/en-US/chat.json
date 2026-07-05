@@ -425,7 +425,7 @@
       "fileFallback": "File",
       "sections": {
         "file": "Files",
-        "codebase": "Wiki",
+        "codebase": "Codebase",
         "tool": "MCP",
         "model": "Models",
         "skill": "Skills",

@@ -2,6 +2,7 @@ package codebase
 
 import (
 	"context"
+	"crypto/sha1"
 	"fmt"
 	"os"
 	"os/exec"
@@ -132,6 +133,19 @@ func (g *GitClient) CurrentCommit(ctx context.Context, localPath string) (string
 	return g.currentCommit(ctx, localPath, "")
 }
 
+// ResolveRefCommit 返回指定 ref 的 commit hash，如 origin/main。
+func (g *GitClient) ResolveRefCommit(ctx context.Context, localPath, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", fmt.Errorf("git resolve ref: ref is required")
+	}
+	out, err := g.outputGit(ctx, localPath, "", "rev-parse", ref)
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse %s: %w", ref, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // ListBranches 返回远程分支列表（去掉 origin/ 前缀）。
 func (g *GitClient) ListBranches(ctx context.Context, localPath string) ([]string, error) {
 	out, err := g.outputGit(ctx, localPath, "", "branch", "-r", "--format=%(refname:short)")
@@ -152,6 +166,52 @@ func (g *GitClient) ListBranches(ctx context.Context, localPath string) ([]strin
 // ReadFile 读取工作树内指定路径的文件内容。
 func (g *GitClient) ReadFile(localPath, relPath string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(localPath, relPath))
+}
+
+// EnsureDetachedWorktree 为指定仓库分支准备独立的只读工作树。
+func (g *GitClient) EnsureDetachedWorktree(
+	ctx context.Context,
+	localPath string,
+	repoPublicID string,
+	branch string,
+	commit string,
+	sshKeyPEM string,
+) (string, error) {
+	worktreePath := g.worktreePath(repoPublicID, branch)
+	parentDir := filepath.Dir(worktreePath)
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		return "", fmt.Errorf("git worktree mkdir: %w", err)
+	}
+	_ = g.runGit(ctx, localPath, sshKeyPEM, "worktree", "prune")
+	if _, gitErr := g.outputGit(ctx, worktreePath, "", "rev-parse", "--is-inside-work-tree"); gitErr == nil {
+		if err := g.runGit(ctx, worktreePath, sshKeyPEM, "reset", "--hard", commit); err != nil {
+			return "", fmt.Errorf("git worktree reset: %w", err)
+		}
+		if err := g.syncSubmodules(ctx, worktreePath, sshKeyPEM); err != nil {
+			return "", err
+		}
+		return worktreePath, nil
+	}
+	if _, err := os.Stat(worktreePath); err == nil {
+		if removeErr := os.RemoveAll(worktreePath); removeErr != nil {
+			return "", fmt.Errorf("git worktree cleanup: %w", removeErr)
+		}
+	}
+	if err := g.runGit(ctx, localPath, sshKeyPEM, "worktree", "add", "--detach", "--force", worktreePath, commit); err != nil {
+		return "", fmt.Errorf("git worktree add: %w", err)
+	}
+	if err := g.syncSubmodules(ctx, worktreePath, sshKeyPEM); err != nil {
+		return "", err
+	}
+	return worktreePath, nil
+}
+
+// RemoveWorktrees 删除仓库关联的所有探索工作树目录。
+func (g *GitClient) RemoveWorktrees(repoPublicID string) error {
+	if strings.TrimSpace(repoPublicID) == "" {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(g.worktreeRoot(), strings.TrimSpace(repoPublicID)))
 }
 
 // currentCommit 获取当前 HEAD 的完整 commit hash。
@@ -280,6 +340,46 @@ func normalizeSSHPrivateKey(raw string) (string, error) {
 		return "", fmt.Errorf("ssh key must be a PEM/OpenSSH private key")
 	}
 	return key + "\n", nil
+}
+
+func (g *GitClient) worktreeRoot() string {
+	return filepath.Join(g.baseDir, "_worktrees")
+}
+
+func (g *GitClient) worktreePath(repoPublicID string, branch string) string {
+	return filepath.Join(g.worktreeRoot(), strings.TrimSpace(repoPublicID), sanitizeWorktreeSegment(branch))
+}
+
+func sanitizeWorktreeSegment(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "default"
+	}
+	var builder strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z':
+			builder.WriteRune(r)
+		case r >= 'A' && r <= 'Z':
+			builder.WriteRune(r + ('a' - 'A'))
+		case r >= '0' && r <= '9':
+			builder.WriteRune(r)
+		case r == '-' || r == '_':
+			builder.WriteRune(r)
+		default:
+			builder.WriteRune('-')
+		}
+	}
+	slug := strings.Trim(builder.String(), "-")
+	if slug == "" {
+		slug = "branch"
+	}
+	sum := sha1.Sum([]byte(value))
+	hashSuffix := fmt.Sprintf("%x", sum[:4])
+	if len(slug) > 48 {
+		slug = slug[:48]
+	}
+	return slug + "-" + hashSuffix
 }
 
 func parseLsRemoteOutput(raw string) (*RemoteRefs, error) {

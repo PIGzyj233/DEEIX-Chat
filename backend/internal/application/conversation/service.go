@@ -66,31 +66,32 @@ type basicServiceBillingContext struct {
 
 // Service 封装会话业务能力。
 type Service struct {
-	cfg                 *config.Runtime
-	repo                repository.ConversationRepository
-	cache               repository.ConversationCacheRepository
-	routeResolver       routeResolver
-	memoryRecorder      memoryRecorder
-	mcpRepo             repository.MCPRepository
-	llmClient           *llm.Client
-	mcpClient           *mcp.Client
-	uploadSvc           *appupload.Service
-	compactSvc          *appcompact.Service
-	embeddingSvc        *appembedding.Service
-	processingSvc       *appprocessing.Service
-	extractSvc          *extraction.Service
-	ragSvc              *apprag.Service
-	skillResolver       skillResolver
-	codeContextResolver codeContextResolver
-	billingSvc          *appbilling.Service
-	auditWriter         auditWriter
-	storeProvider       appstorage.Provider
-	logger              *zap.Logger
-	toolLimiters        sync.Map
-	generationStreams   *generationStreamRegistry
-	snapshotCache       sync.Map // conversationID (uint) → *cachedSnapshot
-	userMemCache        sync.Map // userID (uint) → *cachedUserMemories
-	userSettingCache    sync.Map // "userID:key" (string) → *cachedUserSetting
+	cfg                  *config.Runtime
+	repo                 repository.ConversationRepository
+	cache                repository.ConversationCacheRepository
+	routeResolver        routeResolver
+	memoryRecorder       memoryRecorder
+	mcpRepo              repository.MCPRepository
+	llmClient            *llm.Client
+	mcpClient            *mcp.Client
+	uploadSvc            *appupload.Service
+	compactSvc           *appcompact.Service
+	embeddingSvc         *appembedding.Service
+	processingSvc        *appprocessing.Service
+	extractSvc           *extraction.Service
+	ragSvc               *apprag.Service
+	skillResolver        skillResolver
+	codeContextResolver  codeContextResolver
+	codebaseToolProvider codebaseToolProvider
+	billingSvc           *appbilling.Service
+	auditWriter          auditWriter
+	storeProvider        appstorage.Provider
+	logger               *zap.Logger
+	toolLimiters         sync.Map
+	generationStreams    *generationStreamRegistry
+	snapshotCache        sync.Map // conversationID (uint) → *cachedSnapshot
+	userMemCache         sync.Map // userID (uint) → *cachedUserMemories
+	userSettingCache     sync.Map // "userID:key" (string) → *cachedUserSetting
 }
 
 func (s *Service) llmAttribution() (string, string) {
@@ -161,6 +162,24 @@ type codeContextResolver interface {
 	ResolveCodeContext(ctx context.Context, input CodeContextResolveInput) (CodeContextResolveResult, error)
 }
 
+type CodebaseToolResolveInput struct {
+	UserID     uint
+	References []ContextReferenceInput
+}
+
+type CodebaseToolExecuteInput struct {
+	UserID         uint
+	ConversationID uint
+	RequestID      string
+	ToolName       string
+	ArgumentsJSON  string
+}
+
+type codebaseToolProvider interface {
+	ResolveCodebaseTools(ctx context.Context, input CodebaseToolResolveInput) ([]llm.ToolDefinition, error)
+	ExecuteCodebaseTool(ctx context.Context, input CodebaseToolExecuteInput) (string, error)
+}
+
 // SendMessageInput 定义消息发送请求。
 type SendMessageInput struct {
 	UserID                  uint
@@ -193,6 +212,11 @@ func (s *Service) SetSkillResolver(resolver skillResolver) {
 // SetCodeContextResolver 注入代码库上下文解析器。
 func (s *Service) SetCodeContextResolver(resolver codeContextResolver) {
 	s.codeContextResolver = resolver
+}
+
+// SetCodebaseToolProvider 注入代码库只读工具提供者。
+func (s *Service) SetCodebaseToolProvider(provider codebaseToolProvider) {
+	s.codebaseToolProvider = provider
 }
 
 // SendMessageResult 返回用户消息与 AI 消息。

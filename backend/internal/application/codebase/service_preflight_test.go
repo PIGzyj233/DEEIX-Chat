@@ -28,6 +28,18 @@ func (f fakeGitClient) LsRemote(context.Context, string, string) (*RemoteRefs, e
 	return f.refs, nil
 }
 
+func (f fakeGitClient) ResolveRefCommit(context.Context, string, string) (string, error) {
+	return "", errors.New("not implemented")
+}
+
+func (f fakeGitClient) EnsureDetachedWorktree(context.Context, string, string, string, string, string) (string, error) {
+	return "", errors.New("not implemented")
+}
+
+func (f fakeGitClient) RemoveWorktrees(string) error {
+	return nil
+}
+
 func TestPreflightRepositorySuccess(t *testing.T) {
 	service := newPreflightTestService(fakeGitClient{
 		refs: &RemoteRefs{DefaultBranch: "main", Branches: []string{"main", "dev"}},

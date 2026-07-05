@@ -276,16 +276,21 @@ export function ChatMessageUser({
       ) : null}
       {item.contextReferences && item.contextReferences.length > 0 ? (
         <div className="flex max-w-[70%] flex-wrap justify-end gap-1.5 max-sm:max-w-[88%]">
-          {item.contextReferences.map((reference) => (
+          {item.contextReferences.map((reference) => {
+            const label = reference.type === "code_repository"
+              ? [reference.repositoryName || reference.repositoryID, reference.branch].filter(Boolean).join(" @ ")
+              : reference.title || reference.repositoryName || reference.repositoryID;
+            return (
             <span
               key={`${reference.type}:${reference.repositoryID}:${reference.branch ?? ""}:${reference.pageKey ?? ""}`}
               className="inline-flex h-7 max-w-64 items-center gap-1.5 rounded-md bg-primary/10 px-2 text-[11px] font-medium text-primary"
               title={[reference.repositoryName, reference.branch, reference.pageKey].filter(Boolean).join(" / ")}
             >
               <BookOpenText className="size-3.5 shrink-0" strokeWidth={1.7} />
-              <span className="min-w-0 truncate">{reference.title || reference.repositoryName || reference.repositoryID}</span>
+              <span className="min-w-0 truncate">{label}</span>
             </span>
-          ))}
+            );
+          })}
         </div>
       ) : null}
       <div

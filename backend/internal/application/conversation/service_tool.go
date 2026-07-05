@@ -17,7 +17,7 @@ type ExecuteToolInput struct {
 	RequestID      string
 	ToolName       string
 	ArgumentsJSON  string
-	MCPConfig      *mcp.CallConfig
+	Binding        assistantToolBinding
 }
 
 func (s *Service) executeToolCall(ctx context.Context, input ExecuteToolInput) (string, error) {
@@ -25,28 +25,41 @@ func (s *Service) executeToolCall(ctx context.Context, input ExecuteToolInput) (
 	if toolName == "" {
 		return "", fmt.Errorf("tool name is required")
 	}
-	if input.MCPConfig == nil {
-		return "", fmt.Errorf("tool %s is not enabled for this run", toolName)
-	}
-	if s.mcpClient == nil {
-		return "", fmt.Errorf("mcp client is not configured")
-	}
-	cfg := s.cfg.Snapshot()
+	switch input.Binding.executionKind {
+	case assistantToolExecutionKindMCP:
+		if s.mcpClient == nil {
+			return "", fmt.Errorf("mcp client is not configured")
+		}
+		cfg := s.cfg.Snapshot()
 
-	limit := cfg.MCPMaxConcurrentCalls
-	if limit <= 0 {
-		limit = 8
-	}
+		limit := cfg.MCPMaxConcurrentCalls
+		if limit <= 0 {
+			limit = 8
+		}
 
-	return s.executeWithToolLimiter(ctx, limit, func() (string, error) {
-		return s.callMCPWithRetry(ctx, *input.MCPConfig, mcp.CallInput{
-			ToolName:       toolName,
-			ArgumentsJSON:  strings.TrimSpace(input.ArgumentsJSON),
+		return s.executeWithToolLimiter(ctx, limit, func() (string, error) {
+			return s.callMCPWithRetry(ctx, input.Binding.mcpConfig, mcp.CallInput{
+				ToolName:       toolName,
+				ArgumentsJSON:  strings.TrimSpace(input.ArgumentsJSON),
+				UserID:         input.UserID,
+				ConversationID: input.ConversationID,
+				RequestID:      strings.TrimSpace(input.RequestID),
+			}, cfg.MCPToolRetryCount)
+		})
+	case assistantToolExecutionKindCodebase:
+		if s.codebaseToolProvider == nil {
+			return "", fmt.Errorf("codebase tool provider is not configured")
+		}
+		return s.codebaseToolProvider.ExecuteCodebaseTool(ctx, CodebaseToolExecuteInput{
 			UserID:         input.UserID,
 			ConversationID: input.ConversationID,
 			RequestID:      strings.TrimSpace(input.RequestID),
-		}, cfg.MCPToolRetryCount)
-	})
+			ToolName:       toolName,
+			ArgumentsJSON:  strings.TrimSpace(input.ArgumentsJSON),
+		})
+	default:
+		return "", fmt.Errorf("tool %s is not enabled for this run", toolName)
+	}
 }
 
 func (s *Service) resolveMaxToolCallsPerRun() int {

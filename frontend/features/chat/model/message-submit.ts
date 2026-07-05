@@ -21,12 +21,13 @@ export function toPendingContextReferences(message: ChatAreaMessage | null | und
 
 export function toPendingContextReference(item: MessageContextReference): PendingCodeContextReference {
   const fallbackLabel = item.repositoryName || item.title || item.repositoryID;
+  const repositoryLabel = [item.repositoryName || fallbackLabel, item.branch].filter(Boolean).join(" @ ");
   return {
     ...item,
-    label: item.type === "code_wiki_page" ? item.title || fallbackLabel : item.repositoryName || fallbackLabel,
+    label: item.type === "code_wiki_page" ? item.title || fallbackLabel : repositoryLabel || fallbackLabel,
     description: item.type === "code_wiki_page"
       ? [item.repositoryName, item.branch, item.pageKey].filter(Boolean).join(" / ")
-      : [item.branch, item.title].filter(Boolean).join(" / "),
+      : item.title || [item.repositoryName, item.branch].filter(Boolean).join(" / "),
   };
 }
 
