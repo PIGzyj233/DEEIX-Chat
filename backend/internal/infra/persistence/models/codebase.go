@@ -30,21 +30,24 @@ func (CodeRepository) TableName() string {
 // RepositoryIndex 存储仓库某个分支的索引快照。
 type RepositoryIndex struct {
 	BaseModel
-	RepoID         uint       `gorm:"not null;index:idx_repository_indexes_repo_id;uniqueIndex:idx_repository_indexes_repo_branch,priority:1;comment:仓库ID"`
-	Branch         string     `gorm:"size:255;not null;default:'';uniqueIndex:idx_repository_indexes_repo_branch,priority:2;comment:分支名称"`
-	CommitHash     string     `gorm:"size:64;not null;default:'';comment:索引对应的commit hash"`
-	IndexStatus    string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_status;comment:索引状态"`
-	IndexError     string     `gorm:"size:512;not null;default:'';comment:索引错误信息"`
-	WikiStatus     string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_wiki_status;comment:Wiki生成状态"`
-	WikiError      string     `gorm:"size:512;not null;default:'';comment:Wiki生成错误信息"`
-	SemanticStatus string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_semantic_status;comment:语义检索状态"`
-	SemanticError  string     `gorm:"size:512;not null;default:'';comment:语义索引错误信息"`
-	FileCount      int        `gorm:"not null;default:0;comment:已索引文件数"`
-	UnitCount      int        `gorm:"not null;default:0;comment:已索引代码单元数"`
-	WikiPageCount  int        `gorm:"not null;default:0;comment:Wiki页面数"`
-	ModelSignature string     `gorm:"size:64;not null;default:'';comment:嵌入模型指纹"`
-	StartedAt      *time.Time `gorm:"comment:索引开始时间"`
-	CompletedAt    *time.Time `gorm:"comment:索引完成时间"`
+	RepoID           uint       `gorm:"not null;index:idx_repository_indexes_repo_id;uniqueIndex:idx_repository_indexes_repo_branch,priority:1;comment:仓库ID"`
+	Branch           string     `gorm:"size:255;not null;default:'';uniqueIndex:idx_repository_indexes_repo_branch,priority:2;comment:分支名称"`
+	CommitHash       string     `gorm:"size:64;not null;default:'';comment:索引对应的commit hash"`
+	IndexStatus      string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_status;comment:索引状态"`
+	IndexError       string     `gorm:"size:512;not null;default:'';comment:索引错误信息"`
+	WikiStatus       string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_wiki_status;comment:Wiki生成状态"`
+	WikiError        string     `gorm:"size:512;not null;default:'';comment:Wiki生成错误信息"`
+	SemanticStatus   string     `gorm:"size:32;not null;default:'pending';index:idx_repository_indexes_semantic_status;comment:语义检索状态"`
+	SemanticError    string     `gorm:"size:512;not null;default:'';comment:语义索引错误信息"`
+	FileCount        int        `gorm:"not null;default:0;comment:已索引文件数"`
+	UnitCount        int        `gorm:"not null;default:0;comment:已索引代码单元数"`
+	WikiPageCount    int        `gorm:"not null;default:0;comment:Wiki页面数"`
+	ModelSignature   string     `gorm:"size:64;not null;default:'';comment:嵌入模型指纹"`
+	WikiSourceDigest string     `gorm:"size:64;not null;default:'';comment:Wiki源码与生成配置摘要"`
+	WikiPlanJSON     string     `gorm:"type:text;not null;default:'{}';comment:Wiki生成计划JSON"`
+	WikiGenerator    string     `gorm:"size:64;not null;default:'';comment:Wiki生成器版本"`
+	StartedAt        *time.Time `gorm:"comment:索引开始时间"`
+	CompletedAt      *time.Time `gorm:"comment:索引完成时间"`
 }
 
 // TableName 指定表名。

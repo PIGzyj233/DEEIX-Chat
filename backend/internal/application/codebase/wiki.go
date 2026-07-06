@@ -2,6 +2,7 @@ package codebase
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,8 @@ import (
 
 var ErrWikiLLMNotConfigured = errors.New("wiki llm route not configured")
 
+const wikiGeneratorVersion = "deeix-openwiki-v1"
+
 type wikiRouteResolver interface {
 	ResolveDefaultRoute(ctx context.Context, input channel.ResolveRouteInput) (*channel.ResolvedRoute, error)
 }
@@ -32,15 +35,45 @@ type llmGenerator interface {
 }
 
 type WikiSummarizer interface {
-	GenerateWikiPages(ctx context.Context, input WikiBuildInput) ([]domaincodebase.RepositoryWikiPage, error)
+	GenerateWiki(ctx context.Context, input WikiBuildInput) (*WikiBuildResult, error)
 }
 
 type WikiBuildInput struct {
-	Config        config.Config
-	Repository    *domaincodebase.CodeRepository
-	Index         *domaincodebase.RepositoryIndex
-	CommitHash    string
-	FileSummaries []domaincodebase.CodeUnit
+	Config               config.Config
+	Repository           *domaincodebase.CodeRepository
+	Index                *domaincodebase.RepositoryIndex
+	CommitHash           string
+	FileSummaries        []domaincodebase.CodeUnit
+	ChangedFiles         []string
+	ExistingPages        []domaincodebase.RepositoryWikiPage
+	PreviousSourceDigest string
+}
+
+type WikiBuildResult struct {
+	Pages        []domaincodebase.RepositoryWikiPage
+	SourceDigest string
+	PlanJSON     string
+	Generator    string
+	Skipped      bool
+}
+
+type WikiPlan struct {
+	Mode           string         `json:"mode"`
+	ShouldSkip     bool           `json:"should_skip"`
+	Reason         string         `json:"reason"`
+	SourceDigest   string         `json:"source_digest"`
+	Generator      string         `json:"generator"`
+	CommitHash     string         `json:"commit_hash"`
+	PreviousDigest string         `json:"previous_digest,omitempty"`
+	ChangedFiles   []string       `json:"changed_files,omitempty"`
+	TargetPages    []WikiPlanPage `json:"target_pages"`
+}
+
+type WikiPlanPage struct {
+	PageKey  string   `json:"page_key"`
+	Action   string   `json:"action"`
+	Reason   string   `json:"reason"`
+	Evidence []string `json:"evidence,omitempty"`
 }
 
 type LLMWikiSummarizer struct {
@@ -55,7 +88,7 @@ func NewLLMWikiSummarizer(resolver wikiRouteResolver, generator llmGenerator) *L
 	}
 }
 
-func (s *LLMWikiSummarizer) GenerateWikiPages(ctx context.Context, input WikiBuildInput) ([]domaincodebase.RepositoryWikiPage, error) {
+func (s *LLMWikiSummarizer) GenerateWiki(ctx context.Context, input WikiBuildInput) (*WikiBuildResult, error) {
 	if s == nil || s.resolver == nil || s.llm == nil {
 		return nil, ErrWikiLLMNotConfigured
 	}
@@ -65,6 +98,19 @@ func (s *LLMWikiSummarizer) GenerateWikiPages(ctx context.Context, input WikiBui
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWikiLLMNotConfigured, err)
+	}
+	modelID := strings.TrimSpace(route.UpstreamModel)
+	sourceDigest := computeWikiSourceDigest(input, modelID)
+	plan := createWikiPlan(input, sourceDigest)
+	planJSON := marshalWikiPlan(plan)
+	if plan.ShouldSkip {
+		return &WikiBuildResult{
+			Pages:        normalizeExistingWikiPages(input.ExistingPages, input),
+			SourceDigest: sourceDigest,
+			PlanJSON:     planJSON,
+			Generator:    wikiGeneratorVersion,
+			Skipped:      true,
+		}, nil
 	}
 
 	routeConfig := llm.RouteConfig{
@@ -82,7 +128,7 @@ func (s *LLMWikiSummarizer) GenerateWikiPages(ctx context.Context, input WikiBui
 		DisableTools: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: wikiSystemPrompt()},
-			{Role: "user", Content: buildWikiUserPrompt(input)},
+			{Role: "user", Content: buildWikiUserPrompt(input, plan)},
 		},
 		Options: map[string]interface{}{
 			"temperature":     0.2,
@@ -103,16 +149,28 @@ func (s *LLMWikiSummarizer) GenerateWikiPages(ctx context.Context, input WikiBui
 	if err != nil {
 		return nil, err
 	}
-	return pages, nil
+	return &WikiBuildResult{
+		Pages:        pages,
+		SourceDigest: sourceDigest,
+		PlanJSON:     planJSON,
+		Generator:    wikiGeneratorVersion,
+	}, nil
 }
 
 func wikiSystemPrompt() string {
 	return strings.TrimSpace(`You generate concise engineering wiki pages for a code repository.
-Return JSON only. The schema is:
+Return JSON only.
+
+For init/full generation, use this schema:
 {"pages":[{"page_key":"overview","title":"Overview","kind":"overview|architecture|module|file","parent_key":"","path":"","markdown":"# Title\n...","references":["path/to/file.go"]}]}
+
+For maintenance updates, use this schema:
+{"updated_pages":[{"page_key":"overview","title":"Overview","kind":"overview|architecture|module|file","parent_key":"","path":"","markdown":"# Title\n...","references":["path/to/file.go"]}],"new_pages":[],"deleted_page_keys":[],"unchanged_page_keys":["architecture"]}
 
 Rules:
 - Write for an LLM coding agent that must read code quickly and diagnose production issues.
+- Do not invent files, modules, APIs, business rules, logs, metrics, or behavior.
+- Ground every important claim in source paths, existing wiki pages, or changed-file evidence from the prompt.
 - Prioritize active runtime/build/API code over archived, generated, vendored, fixture, or removed code.
 - If the prompt marks paths as deprioritized, mention that boundary but do not base the architecture on those paths.
 - Include an overview page, an architecture page, and module pages for important runtime domains when possible.
@@ -120,10 +178,12 @@ Rules:
 - Include concrete log names, metric names, config keys, API names, or file paths when present in the input.
 - Every implementation claim should cite source paths in plain text.
 - Prefer module pages over one page per file unless the repository is tiny.
+- Avoid thin pages. Merge tiny topics into a broader overview or module page.
+- During maintenance updates, edit only pages directly affected by changed files. Preserve accurate existing pages via unchanged_page_keys.
 - Keep pages dense, factual, and useful as a code navigation index.`)
 }
 
-func buildWikiUserPrompt(input WikiBuildInput) string {
+func buildWikiUserPrompt(input WikiBuildInput, plan WikiPlan) string {
 	var b strings.Builder
 	repoName := ""
 	description := ""
@@ -139,7 +199,24 @@ func buildWikiUserPrompt(input WikiBuildInput) string {
 	if strings.TrimSpace(description) != "" {
 		fmt.Fprintf(&b, "Description: %s\n", description)
 	}
-	fmt.Fprintf(&b, "Branch: %s\nCommit: %s\n\n", branch, input.CommitHash)
+	fmt.Fprintf(&b, "Branch: %s\nCommit: %s\nMode: %s\nGenerator: %s\n\n", branch, input.CommitHash, plan.Mode, wikiGeneratorVersion)
+	b.WriteString("Wiki update plan:\n")
+	b.WriteString(marshalWikiPlan(plan))
+	b.WriteString("\n\n")
+	if len(input.ChangedFiles) > 0 {
+		b.WriteString("Changed files since previous wiki source digest:\n")
+		for _, file := range cleanStringList(input.ChangedFiles, 80) {
+			fmt.Fprintf(&b, "- %s\n", file)
+		}
+		b.WriteString("\n")
+	}
+	if len(input.ExistingPages) > 0 {
+		b.WriteString("Existing wiki pages available for maintenance updates:\n")
+		for _, page := range compactExistingWikiPages(input.ExistingPages, 20) {
+			fmt.Fprintf(&b, "- %s\n", page)
+		}
+		b.WriteString("\n")
+	}
 	profile := buildWikiRepositoryProfile(input.FileSummaries)
 	if profile != "" {
 		b.WriteString(profile)
@@ -152,6 +229,191 @@ func buildWikiUserPrompt(input WikiBuildInput) string {
 		b.WriteByte('\n')
 	}
 	return truncateString(b.String(), 24000)
+}
+
+func computeWikiSourceDigest(input WikiBuildInput, modelID string) string {
+	hash := sha256.New()
+	writeHashPart := func(label string, value string) {
+		hash.Write([]byte(label))
+		hash.Write([]byte{0})
+		hash.Write([]byte(value))
+		hash.Write([]byte{0})
+	}
+	writeHashPart("generator", wikiGeneratorVersion)
+	writeHashPart("commit", strings.TrimSpace(input.CommitHash))
+	writeHashPart("model", strings.TrimSpace(modelID))
+	writeHashPart("embedding_model_signature", strings.TrimSpace(input.Config.EmbeddingModelSignature))
+	for _, item := range selectWikiFileSummaries(input.FileSummaries, 512) {
+		unit := item.unit
+		writeHashPart("file", filepath.ToSlash(strings.TrimSpace(unit.FilePath)))
+		writeHashPart("language", strings.TrimSpace(unit.Language))
+		writeHashPart("summary", strings.TrimSpace(unit.Summary))
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+func createWikiPlan(input WikiBuildInput, sourceDigest string) WikiPlan {
+	mode := "init"
+	if len(input.ExistingPages) > 0 {
+		mode = "update"
+	}
+	plan := WikiPlan{
+		Mode:           mode,
+		Reason:         "build initial repository wiki",
+		SourceDigest:   sourceDigest,
+		Generator:      wikiGeneratorVersion,
+		CommitHash:     strings.TrimSpace(input.CommitHash),
+		PreviousDigest: strings.TrimSpace(input.PreviousSourceDigest),
+		ChangedFiles:   cleanStringList(input.ChangedFiles, 200),
+	}
+	if mode == "update" {
+		plan.Reason = "refresh wiki pages affected by repository changes"
+	}
+	if sourceDigest != "" && sourceDigest == strings.TrimSpace(input.PreviousSourceDigest) && len(input.ExistingPages) > 0 {
+		plan.ShouldSkip = true
+		plan.Reason = "source digest matches previous wiki generation"
+		for _, page := range input.ExistingPages {
+			plan.TargetPages = append(plan.TargetPages, WikiPlanPage{
+				PageKey: page.PageKey,
+				Action:  "unchanged",
+				Reason:  "existing page already matches current source digest",
+			})
+		}
+		return plan
+	}
+	if mode == "init" {
+		plan.TargetPages = initialWikiPlanPages(input.FileSummaries)
+		return plan
+	}
+	plan.TargetPages = updateWikiPlanPages(input.ExistingPages, input.ChangedFiles)
+	return plan
+}
+
+func initialWikiPlanPages(units []domaincodebase.CodeUnit) []WikiPlanPage {
+	pages := []WikiPlanPage{
+		{PageKey: "overview", Action: "create", Reason: "entrypoint for repository purpose, layout, and change guidance"},
+		{PageKey: "architecture", Action: "create", Reason: "summarize runtime architecture and major data/control flows"},
+	}
+	seenTop := map[string]bool{}
+	for _, item := range selectWikiFileSummaries(units, 80) {
+		if item.deprioritized {
+			continue
+		}
+		top := item.top
+		if top == "." || seenTop[top] {
+			continue
+		}
+		seenTop[top] = true
+		pages = append(pages, WikiPlanPage{
+			PageKey:  normalizeWikiPageKey(top),
+			Action:   "create",
+			Reason:   "document active top-level runtime area",
+			Evidence: []string{item.unit.FilePath},
+		})
+		if len(pages) >= 8 {
+			break
+		}
+	}
+	return pages
+}
+
+func updateWikiPlanPages(existing []domaincodebase.RepositoryWikiPage, changedFiles []string) []WikiPlanPage {
+	changedFiles = cleanStringList(changedFiles, 200)
+	if len(changedFiles) == 0 {
+		return []WikiPlanPage{{PageKey: "overview", Action: "review", Reason: "repository digest changed without path-level evidence"}}
+	}
+	pages := make([]WikiPlanPage, 0, len(existing))
+	matched := map[string][]string{}
+	for _, page := range existing {
+		for _, changed := range changedFiles {
+			if wikiPageReferencesPath(page, changed) {
+				matched[page.PageKey] = append(matched[page.PageKey], changed)
+			}
+		}
+	}
+	for _, page := range existing {
+		evidence := cleanStringList(matched[page.PageKey], 20)
+		action := "unchanged"
+		reason := "no changed files matched this page"
+		if len(evidence) > 0 {
+			action = "update"
+			reason = "changed files match page source references or path scope"
+		}
+		pages = append(pages, WikiPlanPage{
+			PageKey:  page.PageKey,
+			Action:   action,
+			Reason:   reason,
+			Evidence: evidence,
+		})
+	}
+	if len(pages) == 0 {
+		pages = append(pages, WikiPlanPage{PageKey: "overview", Action: "update", Reason: "existing wiki was empty; rebuild entrypoint", Evidence: changedFiles})
+	}
+	return pages
+}
+
+func wikiPageReferencesPath(page domaincodebase.RepositoryWikiPage, changedPath string) bool {
+	changedPath = filepath.ToSlash(strings.TrimSpace(changedPath))
+	if changedPath == "" {
+		return false
+	}
+	if strings.TrimSpace(page.Path) != "" && pathScopeMatches(page.Path, changedPath) {
+		return true
+	}
+	for _, ref := range parseWikiReferences(page.ReferencesJSON) {
+		if pathScopeMatches(ref, changedPath) {
+			return true
+		}
+	}
+	return strings.Contains(page.Markdown, changedPath)
+}
+
+func pathScopeMatches(scope string, changedPath string) bool {
+	scope = strings.Trim(filepath.ToSlash(strings.TrimSpace(scope)), "/")
+	changedPath = strings.Trim(filepath.ToSlash(strings.TrimSpace(changedPath)), "/")
+	if scope == "" || changedPath == "" {
+		return false
+	}
+	return scope == changedPath || strings.HasPrefix(changedPath, scope+"/") || strings.HasPrefix(scope, changedPath+"/")
+}
+
+func parseWikiReferences(raw string) []string {
+	var refs []string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &refs); err != nil {
+		return nil
+	}
+	return refs
+}
+
+func marshalWikiPlan(plan WikiPlan) string {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+func compactExistingWikiPages(pages []domaincodebase.RepositoryWikiPage, limit int) []string {
+	if limit <= 0 || len(pages) == 0 {
+		return nil
+	}
+	result := make([]string, 0, min(limit, len(pages)))
+	for _, page := range pages {
+		refs := parseWikiReferences(page.ReferencesJSON)
+		refText := ""
+		if len(refs) > 0 {
+			refText = " refs=" + strings.Join(cleanStringList(refs, 6), ",")
+		}
+		result = append(result, fmt.Sprintf("%s [%s path=%s%s]: %s", page.PageKey, page.Kind, page.Path, refText, truncateString(collapseWikiWhitespace(page.Markdown), 360)))
+		if len(result) >= limit {
+			break
+		}
+	}
+	return result
+}
+
+func collapseWikiWhitespace(value string) string {
+	return strings.Join(strings.Fields(value), " ")
 }
 
 func compactWikiFileSummaries(units []domaincodebase.CodeUnit, limit int) []string {
@@ -462,7 +724,11 @@ func outputText(output *llm.GenerateOutput) string {
 }
 
 type wikiLLMResponse struct {
-	Pages []wikiLLMPage `json:"pages"`
+	Pages             []wikiLLMPage `json:"pages"`
+	UpdatedPages      []wikiLLMPage `json:"updated_pages"`
+	NewPages          []wikiLLMPage `json:"new_pages"`
+	DeletedPageKeys   []string      `json:"deleted_page_keys"`
+	UnchangedPageKeys []string      `json:"unchanged_page_keys"`
 }
 
 type wikiLLMPage struct {
@@ -482,6 +748,15 @@ func parseWikiLLMOutput(text string, input WikiBuildInput) ([]domaincodebase.Rep
 	}
 	var parsed wikiLLMResponse
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil || len(parsed.Pages) == 0 {
+		if err == nil && hasIncrementalWikiResponse(parsed) {
+			pages := mergeWikiPages(input.ExistingPages, parsed, input)
+			if len(pages) > 0 {
+				return pages, nil
+			}
+		}
+		if len(input.ExistingPages) > 0 {
+			return normalizeExistingWikiPages(input.ExistingPages, input), nil
+		}
 		return fallbackWikiPageFromLLMText(text, input), nil
 	}
 	pages := make([]domaincodebase.RepositoryWikiPage, 0, len(parsed.Pages))
@@ -496,6 +771,97 @@ func parseWikiLLMOutput(text string, input WikiBuildInput) ([]domaincodebase.Rep
 		return nil, fmt.Errorf("wiki llm returned no usable pages")
 	}
 	return ensureOverviewPage(pages, input), nil
+}
+
+func hasIncrementalWikiResponse(parsed wikiLLMResponse) bool {
+	return len(parsed.UpdatedPages) > 0 ||
+		len(parsed.NewPages) > 0 ||
+		len(parsed.DeletedPageKeys) > 0 ||
+		len(parsed.UnchangedPageKeys) > 0
+}
+
+func mergeWikiPages(existing []domaincodebase.RepositoryWikiPage, parsed wikiLLMResponse, input WikiBuildInput) []domaincodebase.RepositoryWikiPage {
+	byKey := make(map[string]domaincodebase.RepositoryWikiPage, len(existing)+len(parsed.UpdatedPages)+len(parsed.NewPages))
+	orderByKey := make(map[string]int, len(existing)+len(parsed.NewPages))
+	for i, page := range normalizeExistingWikiPages(existing, input) {
+		byKey[page.PageKey] = page
+		orderByKey[page.PageKey] = i
+	}
+	deleted := map[string]bool{}
+	for _, key := range parsed.DeletedPageKeys {
+		normalized := normalizeWikiPageKey(key)
+		if normalized != "" {
+			deleted[normalized] = true
+		}
+	}
+	nextOrder := len(orderByKey)
+	for _, item := range append(parsed.UpdatedPages, parsed.NewPages...) {
+		page := normalizeWikiPage(item, input, nextOrder)
+		if page.PageKey == "" || page.Markdown == "" {
+			continue
+		}
+		if existingOrder, ok := orderByKey[page.PageKey]; ok {
+			page.SortOrder = existingOrder
+		} else {
+			orderByKey[page.PageKey] = nextOrder
+			page.SortOrder = nextOrder
+			nextOrder++
+		}
+		byKey[page.PageKey] = page
+		delete(deleted, page.PageKey)
+	}
+	for key := range deleted {
+		delete(byKey, key)
+		delete(orderByKey, key)
+	}
+	pages := make([]domaincodebase.RepositoryWikiPage, 0, len(byKey))
+	for key, page := range byKey {
+		if deleted[key] || page.PageKey == "" || page.Markdown == "" {
+			continue
+		}
+		pages = append(pages, page)
+	}
+	sort.SliceStable(pages, func(i, j int) bool {
+		leftOrder := pages[i].SortOrder
+		rightOrder := pages[j].SortOrder
+		if leftOrder != rightOrder {
+			return leftOrder < rightOrder
+		}
+		return pages[i].PageKey < pages[j].PageKey
+	})
+	for i := range pages {
+		pages[i].SortOrder = i
+	}
+	return ensureOverviewPage(pages, input)
+}
+
+func normalizeExistingWikiPages(pages []domaincodebase.RepositoryWikiPage, input WikiBuildInput) []domaincodebase.RepositoryWikiPage {
+	result := make([]domaincodebase.RepositoryWikiPage, 0, len(pages))
+	for i, page := range pages {
+		page.IndexID = safeIndexID(input.Index)
+		page.RepoID = safeRepoID(input.Repository)
+		page.PageKey = normalizeWikiPageKey(page.PageKey)
+		page.ParentKey = normalizeWikiPageKey(page.ParentKey)
+		if page.Kind == "" {
+			page.Kind = domaincodebase.WikiPageKindOverview
+		}
+		if strings.TrimSpace(page.Title) == "" {
+			page.Title = page.PageKey
+		}
+		page.Path = strings.TrimSpace(page.Path)
+		if strings.TrimSpace(page.ReferencesJSON) == "" {
+			page.ReferencesJSON = "[]"
+		}
+		page.SortOrder = i
+		if page.TokenCount <= 0 {
+			page.TokenCount = estimateTokenCount(page.Markdown)
+		}
+		if page.PageKey == "" || strings.TrimSpace(page.Markdown) == "" {
+			continue
+		}
+		result = append(result, page)
+	}
+	return result
 }
 
 func normalizeWikiPage(item wikiLLMPage, input WikiBuildInput, order int) domaincodebase.RepositoryWikiPage {

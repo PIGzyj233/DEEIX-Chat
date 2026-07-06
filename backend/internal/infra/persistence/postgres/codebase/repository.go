@@ -166,14 +166,33 @@ func (r *Repo) UpsertRepositoryIndex(ctx context.Context, item *domaincodebase.R
 			"wiki_error":      item.WikiError,
 			"semantic_status": string(item.SemanticStatus),
 			"semantic_error":  item.SemanticError,
-			"commit_hash":     item.CommitHash,
+		}
+		if item.CommitHash != "" {
+			updates["commit_hash"] = item.CommitHash
 		}
 		if item.ModelSignature != "" {
 			updates["model_signature"] = item.ModelSignature
 		}
-		return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
+		if item.WikiSourceDigest != "" {
+			updates["wiki_source_digest"] = item.WikiSourceDigest
+		}
+		if item.WikiPlanJSON != "" {
+			updates["wiki_plan_json"] = item.WikiPlanJSON
+		}
+		if item.WikiGenerator != "" {
+			updates["wiki_generator"] = item.WikiGenerator
+		}
+		if err := translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
 			Where("id = ?", existing.ID).
-			Updates(updates).Error)
+			Updates(updates).Error); err != nil {
+			return err
+		}
+		refreshed, err := r.GetRepositoryIndex(ctx, item.RepoID, item.Branch)
+		if err != nil {
+			return err
+		}
+		*item = *refreshed
+		return nil
 	}
 	return r.CreateRepositoryIndex(ctx, item)
 }
@@ -250,6 +269,20 @@ func (r *Repo) UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fil
 	}
 	if commitHash != "" {
 		updates["commit_hash"] = commitHash
+	}
+	return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
+		Where("id = ?", indexID).
+		Updates(updates).Error)
+}
+
+func (r *Repo) UpdateRepositoryIndexWikiMetadata(ctx context.Context, indexID uint, sourceDigest string, planJSON string, generator string) error {
+	updates := map[string]interface{}{
+		"wiki_source_digest": strings.TrimSpace(sourceDigest),
+		"wiki_plan_json":     strings.TrimSpace(planJSON),
+		"wiki_generator":     strings.TrimSpace(generator),
+	}
+	if updates["wiki_plan_json"] == "" {
+		updates["wiki_plan_json"] = "{}"
 	}
 	return translateError(r.db.WithContext(ctx).Model(&models.RepositoryIndex{}).
 		Where("id = ?", indexID).

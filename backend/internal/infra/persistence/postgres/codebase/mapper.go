@@ -103,45 +103,60 @@ func toIndexModel(d *domaincodebase.RepositoryIndex) models.RepositoryIndex {
 		semanticStatus = domaincodebase.IndexStatusPending
 	}
 	return models.RepositoryIndex{
-		RepoID:         d.RepoID,
-		Branch:         d.Branch,
-		CommitHash:     d.CommitHash,
-		IndexStatus:    string(d.IndexStatus),
-		IndexError:     d.IndexError,
-		WikiStatus:     string(wikiStatus),
-		WikiError:      d.WikiError,
-		SemanticStatus: string(semanticStatus),
-		SemanticError:  d.SemanticError,
-		FileCount:      d.FileCount,
-		UnitCount:      d.UnitCount,
-		WikiPageCount:  d.WikiPageCount,
-		ModelSignature: d.ModelSignature,
-		StartedAt:      d.StartedAt,
-		CompletedAt:    d.CompletedAt,
+		RepoID:           d.RepoID,
+		Branch:           d.Branch,
+		CommitHash:       d.CommitHash,
+		IndexStatus:      string(d.IndexStatus),
+		IndexError:       d.IndexError,
+		WikiStatus:       string(wikiStatus),
+		WikiError:        d.WikiError,
+		SemanticStatus:   string(semanticStatus),
+		SemanticError:    d.SemanticError,
+		FileCount:        d.FileCount,
+		UnitCount:        d.UnitCount,
+		WikiPageCount:    d.WikiPageCount,
+		ModelSignature:   d.ModelSignature,
+		WikiSourceDigest: d.WikiSourceDigest,
+		WikiPlanJSON:     firstNonEmptyString(d.WikiPlanJSON, "{}"),
+		WikiGenerator:    d.WikiGenerator,
+		StartedAt:        d.StartedAt,
+		CompletedAt:      d.CompletedAt,
 	}
 }
 
 func toIndexDomain(m models.RepositoryIndex) domaincodebase.RepositoryIndex {
 	return domaincodebase.RepositoryIndex{
-		ID:             m.ID,
-		RepoID:         m.RepoID,
-		Branch:         m.Branch,
-		CommitHash:     m.CommitHash,
-		IndexStatus:    domaincodebase.IndexStatus(m.IndexStatus),
-		IndexError:     m.IndexError,
-		WikiStatus:     normalizeCapabilityStatus(m.WikiStatus, domaincodebase.IndexStatus(m.IndexStatus)),
-		WikiError:      m.WikiError,
-		SemanticStatus: normalizeCapabilityStatus(m.SemanticStatus, domaincodebase.IndexStatus(m.IndexStatus)),
-		SemanticError:  m.SemanticError,
-		FileCount:      m.FileCount,
-		UnitCount:      m.UnitCount,
-		WikiPageCount:  m.WikiPageCount,
-		ModelSignature: m.ModelSignature,
-		StartedAt:      m.StartedAt,
-		CompletedAt:    m.CompletedAt,
-		CreatedAt:      m.CreatedAt,
-		UpdatedAt:      m.UpdatedAt,
+		ID:               m.ID,
+		RepoID:           m.RepoID,
+		Branch:           m.Branch,
+		CommitHash:       m.CommitHash,
+		IndexStatus:      domaincodebase.IndexStatus(m.IndexStatus),
+		IndexError:       m.IndexError,
+		WikiStatus:       normalizeCapabilityStatus(m.WikiStatus, domaincodebase.IndexStatus(m.IndexStatus)),
+		WikiError:        m.WikiError,
+		SemanticStatus:   normalizeCapabilityStatus(m.SemanticStatus, domaincodebase.IndexStatus(m.IndexStatus)),
+		SemanticError:    m.SemanticError,
+		FileCount:        m.FileCount,
+		UnitCount:        m.UnitCount,
+		WikiPageCount:    m.WikiPageCount,
+		ModelSignature:   m.ModelSignature,
+		WikiSourceDigest: m.WikiSourceDigest,
+		WikiPlanJSON:     m.WikiPlanJSON,
+		WikiGenerator:    m.WikiGenerator,
+		StartedAt:        m.StartedAt,
+		CompletedAt:      m.CompletedAt,
+		CreatedAt:        m.CreatedAt,
+		UpdatedAt:        m.UpdatedAt,
 	}
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func normalizeCapabilityStatus(raw string, fallback domaincodebase.IndexStatus) domaincodebase.IndexStatus {

@@ -9,6 +9,9 @@
   "emptyRepositories": "No repository Wiki yet",
   "emptyWiki": "No Wiki content available",
   "notReady": "Wiki is not ready: {status}",
+  "status": "Status: {status}",
+  "references": "Source references",
+  "noReferences": "No source references recorded.",
   "errors": {
     "signIn": "Sign in again to view Wiki.",
     "repositories": "Failed to load repositories",

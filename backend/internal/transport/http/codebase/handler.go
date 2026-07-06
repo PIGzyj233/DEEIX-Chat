@@ -95,21 +95,24 @@ type PreflightRepositoryResponse struct {
 }
 
 type IndexResponse struct {
-	ID             uint    `json:"id"`
-	Branch         string  `json:"branch"`
-	CommitHash     string  `json:"commit_hash"`
-	Status         string  `json:"status"`
-	IndexError     string  `json:"error,omitempty"`
-	WikiStatus     string  `json:"wiki_status"`
-	WikiError      string  `json:"wiki_error,omitempty"`
-	SemanticStatus string  `json:"semantic_status"`
-	SemanticError  string  `json:"semantic_error,omitempty"`
-	FileCount      int     `json:"file_count"`
-	UnitCount      int     `json:"unit_count"`
-	WikiPageCount  int     `json:"wiki_page_count"`
-	ModelSignature string  `json:"model_signature,omitempty"`
-	StartedAt      *string `json:"started_at,omitempty"`
-	CompletedAt    *string `json:"completed_at,omitempty"`
+	ID               uint    `json:"id"`
+	Branch           string  `json:"branch"`
+	CommitHash       string  `json:"commit_hash"`
+	Status           string  `json:"status"`
+	IndexError       string  `json:"error,omitempty"`
+	WikiStatus       string  `json:"wiki_status"`
+	WikiError        string  `json:"wiki_error,omitempty"`
+	SemanticStatus   string  `json:"semantic_status"`
+	SemanticError    string  `json:"semantic_error,omitempty"`
+	FileCount        int     `json:"file_count"`
+	UnitCount        int     `json:"unit_count"`
+	WikiPageCount    int     `json:"wiki_page_count"`
+	ModelSignature   string  `json:"model_signature,omitempty"`
+	WikiSourceDigest string  `json:"wiki_source_digest,omitempty"`
+	WikiPlanJSON     string  `json:"wiki_plan_json,omitempty"`
+	WikiGenerator    string  `json:"wiki_generator,omitempty"`
+	StartedAt        *string `json:"started_at,omitempty"`
+	CompletedAt      *string `json:"completed_at,omitempty"`
 }
 
 type WikiPageResponse struct {
@@ -573,19 +576,22 @@ func toRepositoryResponse(item *domaincodebase.CodeRepository) RepositoryRespons
 
 func toIndexResponse(item *domaincodebase.RepositoryIndex) IndexResponse {
 	r := IndexResponse{
-		ID:             item.ID,
-		Branch:         item.Branch,
-		CommitHash:     item.CommitHash,
-		Status:         string(item.IndexStatus),
-		IndexError:     item.IndexError,
-		WikiStatus:     string(item.WikiStatus),
-		WikiError:      item.WikiError,
-		SemanticStatus: string(item.SemanticStatus),
-		SemanticError:  item.SemanticError,
-		FileCount:      item.FileCount,
-		UnitCount:      item.UnitCount,
-		WikiPageCount:  item.WikiPageCount,
-		ModelSignature: item.ModelSignature,
+		ID:               item.ID,
+		Branch:           item.Branch,
+		CommitHash:       item.CommitHash,
+		Status:           string(item.IndexStatus),
+		IndexError:       item.IndexError,
+		WikiStatus:       string(item.WikiStatus),
+		WikiError:        item.WikiError,
+		SemanticStatus:   string(item.SemanticStatus),
+		SemanticError:    item.SemanticError,
+		FileCount:        item.FileCount,
+		UnitCount:        item.UnitCount,
+		WikiPageCount:    item.WikiPageCount,
+		ModelSignature:   item.ModelSignature,
+		WikiSourceDigest: item.WikiSourceDigest,
+		WikiPlanJSON:     item.WikiPlanJSON,
+		WikiGenerator:    item.WikiGenerator,
 	}
 	if item.StartedAt != nil {
 		s := item.StartedAt.UTC().Format("2006-01-02T15:04:05Z")

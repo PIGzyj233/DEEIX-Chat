@@ -71,6 +71,9 @@ export function normalizeRepositoryIndex(item: RepositoryIndexWire): RepositoryI
     unitCount: item.unit_count ?? 0,
     wikiPageCount: item.wiki_page_count ?? 0,
     modelSignature: item.model_signature ?? "",
+    wikiSourceDigest: item.wiki_source_digest ?? "",
+    wikiPlanJSON: item.wiki_plan_json ?? "",
+    wikiGenerator: item.wiki_generator ?? "",
     startedAt: item.started_at ?? "",
     completedAt: item.completed_at ?? "",
   };

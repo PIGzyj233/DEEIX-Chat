@@ -92,6 +92,15 @@ func (idx *Indexer) IndexBranch(
 	if err != nil {
 		return nil, err
 	}
+	previousCommitHash := strings.TrimSpace(index.CommitHash)
+	changedFiles := []string(nil)
+	if previousCommitHash != "" && previousCommitHash != commitHash {
+		changedFiles, err = idx.gitClient.ChangedFiles(ctx, localPath, previousCommitHash, commitHash)
+		if err != nil {
+			log.Warn("list changed files failed, falling back to full wiki evidence", zap.Error(err))
+			changedFiles = nil
+		}
+	}
 
 	// 3. 获取所有需要索引的文件列表
 	allFiles, err := idx.gitClient.ChangedFiles(ctx, localPath, "", "")
@@ -135,16 +144,45 @@ func (idx *Indexer) IndexBranch(
 	if idx.wikiSummarizer == nil {
 		return nil, ErrWikiLLMNotConfigured
 	}
-	pages, err := idx.wikiSummarizer.GenerateWikiPages(ctx, WikiBuildInput{
-		Config:        cfg,
-		Repository:    codeRepo,
-		Index:         index,
-		CommitHash:    commitHash,
-		FileSummaries: fileSummaries,
+	existingPages, existingPagesErr := idx.repo.ListWikiPages(ctx, index.ID)
+	if existingPagesErr != nil {
+		existingPages = nil
+	}
+	wikiResult, err := idx.wikiSummarizer.GenerateWiki(ctx, WikiBuildInput{
+		Config:               cfg,
+		Repository:           codeRepo,
+		Index:                index,
+		CommitHash:           commitHash,
+		FileSummaries:        fileSummaries,
+		ChangedFiles:         changedFiles,
+		ExistingPages:        existingPages,
+		PreviousSourceDigest: index.WikiSourceDigest,
 	})
 	if err != nil {
 		_ = idx.repo.UpdateRepositoryIndexWikiStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, err.Error())
 		return nil, fmt.Errorf("generate wiki: %w", err)
+	}
+	if wikiResult == nil || len(wikiResult.Pages) == 0 {
+		_ = idx.repo.UpdateRepositoryIndexWikiStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, "wiki generator returned no pages")
+		return nil, fmt.Errorf("generate wiki: no pages returned")
+	}
+	if err = idx.repo.UpdateRepositoryIndexWikiMetadata(ctx, index.ID, wikiResult.SourceDigest, wikiResult.PlanJSON, wikiResult.Generator); err != nil {
+		log.Warn("failed to update wiki metadata", zap.Error(err))
+	}
+	pages := wikiResult.Pages
+	if wikiResult.Skipped {
+		_ = idx.repo.UpdateRepositoryIndexWikiStatus(ctx, index.ID, domaincodebase.IndexStatusReady, "")
+		if err = idx.repo.UpdateRepositoryIndexStats(ctx, index.ID, index.FileCount, index.UnitCount, commitHash); err != nil {
+			log.Warn("failed to update skipped index commit", zap.Error(err))
+		}
+		if err = idx.repo.SetRepositoryIndexCompleted(ctx, index.ID, index.FileCount, index.UnitCount, len(pages)); err != nil {
+			return nil, err
+		}
+		return &IndexResult{
+			FileCount:  index.FileCount,
+			UnitCount:  index.UnitCount,
+			CommitHash: commitHash,
+		}, nil
 	}
 	if err = idx.repo.ReplaceWikiPages(ctx, index.ID, pages, nil); err != nil {
 		_ = idx.repo.UpdateRepositoryIndexWikiStatus(ctx, index.ID, domaincodebase.IndexStatusFailed, err.Error())

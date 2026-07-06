@@ -9,6 +9,9 @@
   "emptyRepositories": "暂无仓库 Wiki",
   "emptyWiki": "暂无 Wiki 内容",
   "notReady": "Wiki 尚未就绪：{status}",
+  "status": "状态：{status}",
+  "references": "源码引用",
+  "noReferences": "暂无源码引用记录。",
   "errors": {
     "signIn": "请重新登录后查看 Wiki。",
     "repositories": "仓库加载失败",

@@ -29,6 +29,7 @@ type CodebaseRepository interface {
 	UpdateRepositoryIndexWikiStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, wikiErr string) error
 	UpdateRepositoryIndexSemanticStatus(ctx context.Context, indexID uint, status domaincodebase.IndexStatus, semanticErr string) error
 	UpdateRepositoryIndexStats(ctx context.Context, indexID uint, fileCount int, unitCount int, commitHash string) error
+	UpdateRepositoryIndexWikiMetadata(ctx context.Context, indexID uint, sourceDigest string, planJSON string, generator string) error
 	SetRepositoryIndexCompleted(ctx context.Context, indexID uint, fileCount int, unitCount int, wikiPageCount int) error
 	DeleteRepositoryIndexByID(ctx context.Context, indexID uint) error
 

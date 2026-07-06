@@ -75,25 +75,28 @@ type CodeRepository struct {
 
 // RepositoryIndex 表示某个分支的完整索引快照。
 type RepositoryIndex struct {
-	ID             uint
-	RepoID         uint
-	RepoPublicID   string
-	Branch         string
-	CommitHash     string
-	IndexStatus    IndexStatus
-	IndexError     string
-	WikiStatus     IndexStatus
-	WikiError      string
-	SemanticStatus IndexStatus
-	SemanticError  string
-	FileCount      int
-	UnitCount      int
-	WikiPageCount  int
-	ModelSignature string // 嵌入模型指纹，用于 stale 检测
-	StartedAt      *time.Time
-	CompletedAt    *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID               uint
+	RepoID           uint
+	RepoPublicID     string
+	Branch           string
+	CommitHash       string
+	IndexStatus      IndexStatus
+	IndexError       string
+	WikiStatus       IndexStatus
+	WikiError        string
+	SemanticStatus   IndexStatus
+	SemanticError    string
+	FileCount        int
+	UnitCount        int
+	WikiPageCount    int
+	ModelSignature   string // 嵌入模型指纹，用于 stale 检测
+	WikiSourceDigest string
+	WikiPlanJSON     string
+	WikiGenerator    string
+	StartedAt        *time.Time
+	CompletedAt      *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // CodeUnit 是仓库索引中一个可检索的最小单元（文件摘要 / 函数 / 类）。

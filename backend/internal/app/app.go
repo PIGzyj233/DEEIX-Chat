@@ -123,7 +123,7 @@ func (r codeContextResolverAdapter) ResolveCodeContext(ctx context.Context, inpu
 		ref.Branch = branch
 		switch ref.Type {
 		case "code_wiki_page":
-			index, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
+			_, err := r.service.GetIndex(ctx, input.UserID, repo.PublicID, branch)
 			if err != nil {
 				result.Skipped = append(result.Skipped, conversation.CodeContextItem{Reference: ref})
 				continue

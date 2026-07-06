@@ -97,6 +97,9 @@ export type RepositoryIndexView = {
   unitCount: number;
   wikiPageCount: number;
   modelSignature: string;
+  wikiSourceDigest: string;
+  wikiPlanJSON: string;
+  wikiGenerator: string;
   startedAt: string;
   completedAt: string;
 };
@@ -115,6 +118,9 @@ export type RepositoryIndexWire = {
   unit_count?: number;
   wiki_page_count?: number;
   model_signature?: string;
+  wiki_source_digest?: string;
+  wiki_plan_json?: string;
+  wiki_generator?: string;
   started_at?: string | null;
   completed_at?: string | null;
 };

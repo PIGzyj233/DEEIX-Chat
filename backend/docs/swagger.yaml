@@ -1,5 +1,20 @@
 basePath: /api/v1
 definitions:
+  github_com_DEEIX-AI_DEEIX-Chat_backend_internal_application_conversation.ContextReferenceInput:
+    properties:
+      branch:
+        type: string
+      pageKey:
+        type: string
+      repositoryID:
+        type: string
+      repositoryName:
+        type: string
+      title:
+        type: string
+      type:
+        type: string
+    type: object
   github_com_DEEIX-AI_DEEIX-Chat_backend_internal_shared_response.Envelope:
     properties:
       data: {}
@@ -3539,12 +3554,28 @@ definitions:
         type: integer
       model_signature:
         type: string
+      semantic_error:
+        type: string
+      semantic_status:
+        type: string
       started_at:
         type: string
       status:
         type: string
       unit_count:
         type: integer
+      wiki_error:
+        type: string
+      wiki_generator:
+        type: string
+      wiki_page_count:
+        type: integer
+      wiki_plan_json:
+        type: string
+      wiki_source_digest:
+        type: string
+      wiki_status:
+        type: string
     type: object
   internal_transport_http_codebase.PreflightRepositoryRequest:
     properties:
@@ -3626,6 +3657,12 @@ definitions:
     type: object
   internal_transport_http_codebase.SearchResponse:
     properties:
+      code_results:
+        items:
+          $ref: '#/definitions/internal_transport_http_codebase.CodeUnitResponse'
+        type: array
+      mode:
+        type: string
       reason:
         type: string
       results:
@@ -3634,6 +3671,10 @@ definitions:
         type: array
       status:
         type: string
+      wiki_results:
+        items:
+          $ref: '#/definitions/internal_transport_http_codebase.WikiPageResponse'
+        type: array
     type: object
   internal_transport_http_codebase.TriggerIndexRequest:
     properties:
@@ -3652,6 +3693,40 @@ definitions:
         type: string
       name:
         type: string
+    type: object
+  internal_transport_http_codebase.WikiPageResponse:
+    properties:
+      created_at:
+        type: string
+      kind:
+        type: string
+      markdown:
+        type: string
+      page_key:
+        type: string
+      parent_key:
+        type: string
+      path:
+        type: string
+      references_json:
+        type: string
+      score:
+        type: number
+      sort_order:
+        type: integer
+      title:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  internal_transport_http_codebase.WikiPagesResponse:
+    properties:
+      index:
+        $ref: '#/definitions/internal_transport_http_codebase.IndexResponse'
+      pages:
+        items:
+          $ref: '#/definitions/internal_transport_http_codebase.WikiPageResponse'
+        type: array
     type: object
   internal_transport_http_conversation.BatchSetConversationProjectRequest:
     properties:
@@ -4230,6 +4305,8 @@ definitions:
         type: string
       contentType:
         type: string
+      contextReferences:
+        type: string
       conversationID:
         type: integer
       createdAt:
@@ -4391,6 +4468,8 @@ definitions:
       content:
         type: string
       contentType:
+        type: string
+      contextReferences:
         type: string
       createdAt:
         type: string
@@ -4561,6 +4640,11 @@ definitions:
         - file
         - mixed
         type: string
+      contextReferences:
+        items:
+          $ref: '#/definitions/github_com_DEEIX-AI_DEEIX-Chat_backend_internal_application_conversation.ContextReferenceInput'
+        maxItems: 10
+        type: array
       fileIDs:
         items:
           type: string
@@ -9082,6 +9166,55 @@ paths:
       security:
       - BearerAuth: []
       summary: 手动触发仓库同步（git fetch）
+      tags:
+      - codebase
+  /code-repositories/{id}/wiki:
+    get:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 分支名
+        in: query
+        name: branch
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.WikiPagesResponse'
+      security:
+      - BearerAuth: []
+      summary: 查询代码库 Wiki 页面树
+      tags:
+      - codebase
+  /code-repositories/{id}/wiki/{page_key}:
+    get:
+      parameters:
+      - description: 仓库 public_id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 页面 key
+        in: path
+        name: page_key
+        required: true
+        type: string
+      - description: 分支名
+        in: query
+        name: branch
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_transport_http_codebase.WikiPageResponse'
+      security:
+      - BearerAuth: []
+      summary: 查询代码库 Wiki 页面内容
       tags:
       - codebase
   /code-repositories/preflight:

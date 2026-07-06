@@ -75,13 +75,40 @@ func TestUpdateCodeRepositorySyncStateSQLitePersistsSuccessAndFailure(t *testing
 	}
 }
 
+func TestRepositoryIndexWikiMetadataSQLiteRoundTrip(t *testing.T) {
+	db := openCodebaseSQLiteTestDB(t)
+	repo := NewRepo(db)
+	ctx := context.Background()
+	item := createCodeRepository(t, repo)
+	index := &domaincodebase.RepositoryIndex{
+		RepoID:      item.ID,
+		Branch:      "main",
+		IndexStatus: domaincodebase.IndexStatusPending,
+		WikiStatus:  domaincodebase.IndexStatusPending,
+	}
+	if err := repo.CreateRepositoryIndex(ctx, index); err != nil {
+		t.Fatalf("create index: %v", err)
+	}
+
+	if err := repo.UpdateRepositoryIndexWikiMetadata(ctx, index.ID, "abc123", `{"mode":"init"}`, "deeix-openwiki-v1"); err != nil {
+		t.Fatalf("update wiki metadata: %v", err)
+	}
+	got, err := repo.GetRepositoryIndex(ctx, item.ID, "main")
+	if err != nil {
+		t.Fatalf("get index: %v", err)
+	}
+	if got.WikiSourceDigest != "abc123" || got.WikiPlanJSON != `{"mode":"init"}` || got.WikiGenerator != "deeix-openwiki-v1" {
+		t.Fatalf("unexpected wiki metadata: %#v", got)
+	}
+}
+
 func openCodebaseSQLiteTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+url.QueryEscape(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&model.CodeRepository{}, &model.RepositoryIndex{}, &model.CodeUnit{}); err != nil {
+	if err := db.AutoMigrate(&model.CodeRepository{}, &model.RepositoryIndex{}, &model.CodeUnit{}, &model.RepositoryWikiPage{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db

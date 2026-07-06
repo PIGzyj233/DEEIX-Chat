@@ -106,8 +106,8 @@ func TestIndexBranchPreservesOldWikiWhenLLMIsNotConfigured(t *testing.T) {
 
 type staticWikiSummarizer struct{}
 
-func (staticWikiSummarizer) GenerateWikiPages(_ context.Context, input WikiBuildInput) ([]domaincodebase.RepositoryWikiPage, error) {
-	return []domaincodebase.RepositoryWikiPage{{
+func (staticWikiSummarizer) GenerateWiki(_ context.Context, input WikiBuildInput) (*WikiBuildResult, error) {
+	return &WikiBuildResult{Pages: []domaincodebase.RepositoryWikiPage{{
 		IndexID:    input.Index.ID,
 		RepoID:     input.Repository.ID,
 		PageKey:    "overview",
@@ -115,7 +115,7 @@ func (staticWikiSummarizer) GenerateWikiPages(_ context.Context, input WikiBuild
 		Title:      "Overview",
 		Markdown:   "# Overview\n\nGenerated wiki.",
 		TokenCount: 10,
-	}}, nil
+	}}, SourceDigest: "digest", PlanJSON: "{}", Generator: wikiGeneratorVersion}, nil
 }
 
 type recordingCodebaseRepository struct {
@@ -191,6 +191,10 @@ func (r *recordingCodebaseRepository) UpdateRepositoryIndexSemanticStatus(ctx co
 }
 
 func (r *recordingCodebaseRepository) UpdateRepositoryIndexStats(context.Context, uint, int, int, string) error {
+	return nil
+}
+
+func (r *recordingCodebaseRepository) UpdateRepositoryIndexWikiMetadata(context.Context, uint, string, string, string) error {
 	return nil
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { BookOpenText, GitBranch, RefreshCw } from "lucide-react";
+import { BookOpenText, Clock3, FileText, GitBranch, Hash, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -28,6 +28,54 @@ type WikiLoadState = {
 
 function pageLabel(page: WikiPageView) {
   return page.title || page.pageKey || page.path || "Wiki";
+}
+
+function parsePageReferences(page: WikiPageView | null) {
+  if (!page?.referencesJSON) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(page.referencesJSON) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .map((item) => {
+        if (typeof item === "string") {
+          return item.trim();
+        }
+        if (item && typeof item === "object") {
+          const record = item as Record<string, unknown>;
+          const value = record.path ?? record.file_path ?? record.filePath;
+          return typeof value === "string" ? value.trim() : "";
+        }
+        return "";
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function shortCommit(commitHash: string) {
+  const value = commitHash.trim();
+  return value.length > 12 ? value.slice(0, 12) : value;
+}
+
+function formatWikiTime(value: string | null | undefined) {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
 export function AppWiki() {
@@ -139,6 +187,8 @@ export function AppWiki() {
   }, []);
 
   const wikiReady = wikiState.index?.wikiStatus === "ready";
+  const pageReferences = React.useMemo(() => parsePageReferences(wikiState.page), [wikiState.page]);
+  const wikiUpdatedAt = formatWikiTime(wikiState.index?.completedAt || wikiState.page?.updatedAt);
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-1 overflow-hidden">
@@ -228,12 +278,30 @@ export function AppWiki() {
 
       <section className="hidden min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex">
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-border/45 px-5">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-semibold">{wikiState.page ? pageLabel(wikiState.page) : t("readerTitle")}</h1>
             <p className="truncate text-xs text-muted-foreground">
               {selectedRepo ? `${selectedRepo.name} / ${selectedBranch || selectedRepo.defaultBranch}` : t("readerSubtitle")}
             </p>
           </div>
+          {wikiState.index ? (
+            <div className="ml-4 hidden min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground lg:flex">
+              {wikiState.index.commitHash ? (
+                <span className="inline-flex items-center gap-1">
+                  <Hash className="size-3.5" strokeWidth={1.7} />
+                  <span className="font-mono">{shortCommit(wikiState.index.commitHash)}</span>
+                </span>
+              ) : null}
+              <span>{t("status", { status: wikiState.index.wikiStatus || "-" })}</span>
+              {wikiState.index.wikiGenerator ? <span>{wikiState.index.wikiGenerator}</span> : null}
+              {wikiUpdatedAt ? (
+                <span className="inline-flex items-center gap-1">
+                  <Clock3 className="size-3.5" strokeWidth={1.7} />
+                  {wikiUpdatedAt}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {wikiState.loading ? (
@@ -246,7 +314,30 @@ export function AppWiki() {
               {wikiState.index.wikiError ? <div className="mt-2 text-destructive">{wikiState.index.wikiError}</div> : null}
             </div>
           ) : wikiState.page?.markdown ? (
-            <StreamdownRender content={wikiState.page.markdown} className="max-w-4xl text-sm" />
+            <div className="max-w-4xl">
+              <StreamdownRender content={wikiState.page.markdown} className="text-sm" />
+              <div className="mt-8 border-t border-border/45 pt-4">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <FileText className="size-3.5" strokeWidth={1.7} />
+                  {t("references")}
+                </div>
+                {pageReferences.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {pageReferences.map((reference) => (
+                      <span
+                        key={reference}
+                        className="max-w-full truncate rounded border border-border/60 bg-muted/35 px-2 py-1 font-mono text-xs text-muted-foreground"
+                        title={reference}
+                      >
+                        {reference}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">{t("noReferences")}</div>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="text-sm text-muted-foreground">{t("emptyWiki")}</div>
           )}

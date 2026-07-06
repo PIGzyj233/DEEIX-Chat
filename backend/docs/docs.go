@@ -6367,6 +6367,85 @@ const docTemplate = `{
                 }
             }
         },
+        "/code-repositories/{id}/wiki": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "查询代码库 Wiki 页面树",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "分支名",
+                        "name": "branch",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.WikiPagesResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/code-repositories/{id}/wiki/{page_key}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "codebase"
+                ],
+                "summary": "查询代码库 Wiki 页面内容",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仓库 public_id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "页面 key",
+                        "name": "page_key",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "分支名",
+                        "name": "branch",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/internal_transport_http_codebase.WikiPageResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/context-artifacts/{id}": {
             "get": {
                 "security": [
@@ -9911,6 +9990,29 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "github_com_DEEIX-AI_DEEIX-Chat_backend_internal_application_conversation.ContextReferenceInput": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "pageKey": {
+                    "type": "string"
+                },
+                "repositoryID": {
+                    "type": "string"
+                },
+                "repositoryName": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_DEEIX-AI_DEEIX-Chat_backend_internal_shared_response.Envelope": {
             "type": "object",
             "properties": {
@@ -15198,6 +15300,12 @@ const docTemplate = `{
                 "model_signature": {
                     "type": "string"
                 },
+                "semantic_error": {
+                    "type": "string"
+                },
+                "semantic_status": {
+                    "type": "string"
+                },
                 "started_at": {
                     "type": "string"
                 },
@@ -15206,6 +15314,24 @@ const docTemplate = `{
                 },
                 "unit_count": {
                     "type": "integer"
+                },
+                "wiki_error": {
+                    "type": "string"
+                },
+                "wiki_generator": {
+                    "type": "string"
+                },
+                "wiki_page_count": {
+                    "type": "integer"
+                },
+                "wiki_plan_json": {
+                    "type": "string"
+                },
+                "wiki_source_digest": {
+                    "type": "string"
+                },
+                "wiki_status": {
+                    "type": "string"
                 }
             }
         },
@@ -15331,6 +15457,15 @@ const docTemplate = `{
         "internal_transport_http_codebase.SearchResponse": {
             "type": "object",
             "properties": {
+                "code_results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_transport_http_codebase.CodeUnitResponse"
+                    }
+                },
+                "mode": {
+                    "type": "string"
+                },
                 "reason": {
                     "type": "string"
                 },
@@ -15342,6 +15477,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "wiki_results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_transport_http_codebase.WikiPageResponse"
+                    }
                 }
             }
         },
@@ -15370,6 +15511,58 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.WikiPageResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "markdown": {
+                    "type": "string"
+                },
+                "page_key": {
+                    "type": "string"
+                },
+                "parent_key": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "references_json": {
+                    "type": "string"
+                },
+                "score": {
+                    "type": "number"
+                },
+                "sort_order": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_transport_http_codebase.WikiPagesResponse": {
+            "type": "object",
+            "properties": {
+                "index": {
+                    "$ref": "#/definitions/internal_transport_http_codebase.IndexResponse"
+                },
+                "pages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_transport_http_codebase.WikiPageResponse"
+                    }
                 }
             }
         },
@@ -16254,6 +16447,9 @@ const docTemplate = `{
                 "contentType": {
                     "type": "string"
                 },
+                "contextReferences": {
+                    "type": "string"
+                },
                 "conversationID": {
                     "type": "integer"
                 },
@@ -16498,6 +16694,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "contentType": {
+                    "type": "string"
+                },
+                "contextReferences": {
                     "type": "string"
                 },
                 "createdAt": {
@@ -16755,6 +16954,13 @@ const docTemplate = `{
                         "file",
                         "mixed"
                     ]
+                },
+                "contextReferences": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "$ref": "#/definitions/github_com_DEEIX-AI_DEEIX-Chat_backend_internal_application_conversation.ContextReferenceInput"
+                    }
                 },
                 "fileIDs": {
                     "type": "array",

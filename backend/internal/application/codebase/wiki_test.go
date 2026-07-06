@@ -1,10 +1,12 @@
 package codebase
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	domaincodebase "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/codebase"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/config"
 )
 
 func TestCompactWikiFileSummariesPrioritizesActiveRuntimeCode(t *testing.T) {
@@ -38,7 +40,7 @@ func TestBuildWikiUserPromptMarksArchiveDirectoriesAsDeprioritized(t *testing.T)
 		},
 	}
 
-	prompt := buildWikiUserPrompt(input)
+	prompt := buildWikiUserPrompt(input, createWikiPlan(input, "digest"))
 	if !strings.Contains(prompt, "_removed: files=1 status=deprioritized:archive") {
 		t.Fatalf("expected archive directory profile, got:\n%s", prompt)
 	}
@@ -72,10 +74,123 @@ void Run() {
 	}
 }
 
+func TestWikiPlanSkipsWhenSourceDigestMatchesExistingWiki(t *testing.T) {
+	input := WikiBuildInput{
+		Config:     configForWikiTest(),
+		CommitHash: "abc",
+		FileSummaries: []domaincodebase.CodeUnit{
+			wikiTestUnit("backend/main.go", "go"),
+		},
+		ExistingPages: []domaincodebase.RepositoryWikiPage{
+			{PageKey: "overview", Kind: domaincodebase.WikiPageKindOverview, Title: "Overview", Markdown: "# Overview"},
+		},
+	}
+	digest := computeWikiSourceDigest(input, "model-a")
+	input.PreviousSourceDigest = digest
+
+	plan := createWikiPlan(input, digest)
+	if !plan.ShouldSkip || plan.Reason == "" {
+		t.Fatalf("expected skip plan, got %#v", plan)
+	}
+	if len(plan.TargetPages) != 1 || plan.TargetPages[0].Action != "unchanged" {
+		t.Fatalf("expected unchanged target page, got %#v", plan.TargetPages)
+	}
+}
+
+func TestWikiPlanMapsChangedFilesToExistingPageReferences(t *testing.T) {
+	refs, _ := json.Marshal([]string{"backend/internal/application/codebase/wiki.go"})
+	plan := createWikiPlan(WikiBuildInput{
+		CommitHash: "def",
+		ChangedFiles: []string{
+			"backend/internal/application/codebase/wiki.go",
+			"frontend/features/wiki/components/app-wiki.tsx",
+		},
+		ExistingPages: []domaincodebase.RepositoryWikiPage{
+			{PageKey: "overview", Markdown: "# Overview", ReferencesJSON: "[]"},
+			{PageKey: "codebase", Markdown: "# Codebase", ReferencesJSON: string(refs)},
+		},
+	}, "next")
+
+	var matched WikiPlanPage
+	for _, page := range plan.TargetPages {
+		if page.PageKey == "codebase" {
+			matched = page
+		}
+	}
+	if matched.Action != "update" || len(matched.Evidence) != 1 {
+		t.Fatalf("expected codebase page to be targeted for update, got %#v", matched)
+	}
+}
+
+func TestMergeWikiPagesPreservesUnchangedAndAppliesIncrementalChanges(t *testing.T) {
+	input := WikiBuildInput{
+		Repository: &domaincodebase.CodeRepository{ID: 1},
+		Index:      &domaincodebase.RepositoryIndex{ID: 2},
+		ExistingPages: []domaincodebase.RepositoryWikiPage{
+			{PageKey: "overview", Kind: domaincodebase.WikiPageKindOverview, Title: "Overview", Markdown: "# Old", ReferencesJSON: "[]"},
+			{PageKey: "architecture", Kind: domaincodebase.WikiPageKindArchitecture, Title: "Architecture", Markdown: "# Architecture", ReferencesJSON: "[]"},
+			{PageKey: "obsolete", Kind: domaincodebase.WikiPageKindModule, Title: "Obsolete", Markdown: "# Obsolete", ReferencesJSON: "[]"},
+		},
+	}
+	pages := mergeWikiPages(input.ExistingPages, wikiLLMResponse{
+		UpdatedPages: []wikiLLMPage{{
+			PageKey:    "overview",
+			Title:      "Overview",
+			Kind:       "overview",
+			Markdown:   "# New",
+			References: []string{"README.md"},
+		}},
+		NewPages: []wikiLLMPage{{
+			PageKey:  "runtime",
+			Title:    "Runtime",
+			Kind:     "module",
+			Markdown: "# Runtime",
+		}},
+		DeletedPageKeys:   []string{"obsolete"},
+		UnchangedPageKeys: []string{"architecture"},
+	}, input)
+
+	byKey := map[string]domaincodebase.RepositoryWikiPage{}
+	for _, page := range pages {
+		byKey[page.PageKey] = page
+	}
+	if byKey["overview"].Markdown != "# New" {
+		t.Fatalf("expected updated overview, got %#v", byKey["overview"])
+	}
+	if byKey["architecture"].Markdown != "# Architecture" {
+		t.Fatalf("expected architecture to be preserved, got %#v", byKey["architecture"])
+	}
+	if _, ok := byKey["obsolete"]; ok {
+		t.Fatalf("expected obsolete page to be deleted, got %#v", pages)
+	}
+	if byKey["runtime"].Kind != domaincodebase.WikiPageKindModule {
+		t.Fatalf("expected new module page, got %#v", byKey["runtime"])
+	}
+}
+
+func TestParseWikiLLMOutputPreservesExistingWikiOnInvalidUpdateResponse(t *testing.T) {
+	input := WikiBuildInput{
+		ExistingPages: []domaincodebase.RepositoryWikiPage{
+			{PageKey: "overview", Kind: domaincodebase.WikiPageKindOverview, Title: "Overview", Markdown: "# Existing", ReferencesJSON: "[]"},
+		},
+	}
+	pages, err := parseWikiLLMOutput("not json", input)
+	if err != nil {
+		t.Fatalf("parse output: %v", err)
+	}
+	if len(pages) != 1 || pages[0].Markdown != "# Existing" {
+		t.Fatalf("expected existing page to be preserved, got %#v", pages)
+	}
+}
+
 func wikiTestUnit(filePath, language string) domaincodebase.CodeUnit {
 	return domaincodebase.CodeUnit{
 		FilePath: filePath,
 		Language: language,
 		Summary:  "File: " + filePath + "\nDefines: ImportantSymbol",
 	}
+}
+
+func configForWikiTest() config.Config {
+	return config.Config{EmbeddingModelSignature: "embed-a"}
 }
