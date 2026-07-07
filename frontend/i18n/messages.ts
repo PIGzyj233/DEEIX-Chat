@@ -3,6 +3,7 @@ import enAdminBilling from "@/i18n/messages/en-US/admin-billing.json";
 import enAdminCodebase from "@/i18n/messages/en-US/admin-codebase.json";
 import enAdminConversation from "@/i18n/messages/en-US/admin-conversation.json";
 import enAdminFiles from "@/i18n/messages/en-US/admin-files.json";
+import enAdminGroups from "@/i18n/messages/en-US/admin-groups.json";
 import enAdminLogin from "@/i18n/messages/en-US/admin-login.json";
 import enAdminLogs from "@/i18n/messages/en-US/admin-logs.json";
 import enAdminModels from "@/i18n/messages/en-US/admin-models.json";
@@ -44,6 +45,7 @@ export const DEFAULT_MESSAGES = {
   adminCodebase: enAdminCodebase,
   adminConversation: enAdminConversation,
   adminFiles: enAdminFiles,
+  adminGroups: enAdminGroups,
   adminLogin: enAdminLogin,
   adminLogs: enAdminLogs,
   adminModels: enAdminModels,
@@ -76,6 +78,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     adminCodebase,
     adminConversation,
     adminFiles,
+    adminGroups,
     adminLogin,
     adminLogs,
     adminModels,
@@ -101,6 +104,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     import("@/i18n/messages/zh-CN/admin-codebase.json"),
     import("@/i18n/messages/zh-CN/admin-conversation.json"),
     import("@/i18n/messages/zh-CN/admin-files.json"),
+    import("@/i18n/messages/zh-CN/admin-groups.json"),
     import("@/i18n/messages/zh-CN/admin-login.json"),
     import("@/i18n/messages/zh-CN/admin-logs.json"),
     import("@/i18n/messages/zh-CN/admin-models.json"),
@@ -128,6 +132,7 @@ export async function loadLocaleMessages(locale: AppLocale): Promise<AppMessages
     adminCodebase: adminCodebase.default,
     adminConversation: adminConversation.default,
     adminFiles: adminFiles.default,
+    adminGroups: adminGroups.default,
     adminLogin: adminLogin.default,
     adminLogs: adminLogs.default,
     adminModels: adminModels.default,
