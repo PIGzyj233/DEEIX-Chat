@@ -22,6 +22,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const reasoningContentPassbackSettingKey = "chat.reasoning_content_passback"
+
 // SendMessage 发送消息并调用上游渠道对话接口，支持多模态附件。
 func (s *Service) SendMessage(ctx context.Context, input SendMessageInput) (result *SendMessageResult, retErr error) {
 	return s.sendMessageInternal(ctx, input, nil, false)
@@ -37,6 +39,14 @@ func (s *Service) StreamMessage(
 	input.Cancelable = true
 	ctx = context.WithoutCancel(ctx)
 	return s.sendMessageInternal(ctx, input, onDelta, true)
+}
+
+func (s *Service) reasoningContentPassbackEnabled(ctx context.Context, userID uint, route *channel.ResolvedRoute) bool {
+	if route == nil || !route.ReasoningContentPassback {
+		return false
+	}
+	value, err := s.getUserSettingCached(ctx, userID, reasoningContentPassbackSettingKey)
+	return err == nil && value != "false"
 }
 
 // emitEvent 统一处理可选事件回调，调用方无需重复判断 nil。
@@ -210,6 +220,9 @@ func (s *Service) sendMessageInternal(
 	var resolvedRoute *channel.ResolvedRoute
 	var filteredOptions map[string]interface{}
 	var totalServerSideToolUsage map[string]int64
+	var responsesBackgroundRouteConfig llm.RouteConfig
+	var responsesBackgroundRecovery openAIResponsesBackgroundRecoveryState
+	responsesBackgroundUsageRecovered := false
 	userContentEstimatedInputTokens := int64(0)
 	usageAccumulator := &messageUsageAccumulator{}
 	upstreamCallStarted := false
@@ -219,24 +232,34 @@ func (s *Service) sendMessageInternal(
 	runState.bind(&userMessage, &assistantMessage, &traceRecorder, &result, ctx)
 	defer func() {
 		if retErr != nil {
+			if errors.Is(retErr, ErrMessageGenerationCanceled) {
+				if usage, ok := s.recoverOpenAIResponsesBackgroundUsage(responsesBackgroundRouteConfig, responsesBackgroundRecovery); ok {
+					responsesBackgroundUsageRecovered = true
+					if delta := diffLLMUsage(usage, responsesBackgroundRecovery.ObservedUsage); delta != (llm.Usage{}) {
+						usageAccumulator.addObservedUsage(delta)
+					}
+				}
+			}
 			if retained := s.persistInterruptedMessageGeneration(ctx, persistInterruptedMessageGenerationInput{
-				SendInput:             input,
-				UserMessage:           userMessage,
-				AssistantMessage:      assistantMessage,
-				AssistantText:         streamedText.String(),
-				EstimatedInputTokens:  usageAccumulator.interruptedInputTokens(),
-				UpstreamCallStarted:   upstreamCallStarted,
-				Usage:                 usageAccumulator.usage(),
-				AssistantLatency:      time.Since(startedAt).Milliseconds(),
-				Error:                 retErr,
-				ToolCallRows:          toolCallRows,
-				PersistedToolCallKeys: persistedToolCallKeys,
-				TraceRecorder:         traceRecorder,
-				Route:                 resolvedRoute,
-				EffectiveOptions:      filteredOptions,
-				ServerSideToolUsage:   totalServerSideToolUsage,
-				StartedAt:             startedAt,
-				ReuseUserMessage:      reuseUserMessage,
+				SendInput:              input,
+				UserMessage:            userMessage,
+				AssistantMessage:       assistantMessage,
+				AssistantText:          streamedText.String(),
+				AssistantReasoningText: traceRecorder.upstreamThinkContent(),
+				EstimatedInputTokens:   usageAccumulator.interruptedInputTokens(),
+				UpstreamCallStarted:    upstreamCallStarted,
+				Usage:                  usageAccumulator.usage(),
+				UsageRecovered:         responsesBackgroundUsageRecovered,
+				AssistantLatency:       time.Since(startedAt).Milliseconds(),
+				Error:                  retErr,
+				ToolCallRows:           toolCallRows,
+				PersistedToolCallKeys:  persistedToolCallKeys,
+				TraceRecorder:          traceRecorder,
+				Route:                  resolvedRoute,
+				EffectiveOptions:       filteredOptions,
+				ServerSideToolUsage:    totalServerSideToolUsage,
+				StartedAt:              startedAt,
+				ReuseUserMessage:       reuseUserMessage,
 			}); retained != nil {
 				result = retained
 				applyRetainedGenerationRunUsage(run, retained, len(toolCallRows), startedAt)
@@ -393,6 +416,7 @@ func (s *Service) sendMessageInternal(
 		return nil, err
 	}
 	resolvedRoute = route
+	reasoningContentPassback := s.reasoningContentPassbackEnabled(ctx, input.UserID, route)
 	if modelChanged || strings.TrimSpace(conversation.Model) != strings.TrimSpace(route.PlatformModelName) {
 		conversation.Model = strings.TrimSpace(route.PlatformModelName)
 		conversation.Provider = inferProvider(conversation.Model)
@@ -400,9 +424,6 @@ func (s *Service) sendMessageInternal(
 			retErr = err
 			return nil, err
 		}
-	}
-	if !reuseUserMessage {
-		s.maybeGenerateConversationMetadataAsync(*conversation, *userMessage)
 	}
 	run.Endpoint = llm.DefaultEndpointForAdapter(route.Protocol)
 	run.ProviderProtocol = route.Protocol
@@ -463,8 +484,10 @@ func (s *Service) sendMessageInternal(
 	// 收集并行预取结果，再规划本轮可发送的 PromptScope。
 	prefetch := <-prefetchCh
 	contextMessages = s.expandContextMessagesToSnapshotBoundary(ctx, input.ConversationID, userMessage.ID, contextMessages, prefetch.snapshot, compactPolicy)
+	// 快照扩展可能重新加载数据库中的原始 error 状态；在最终分支路径上统一恢复可用的重试上下文。
+	contextMessages = recoverAssistantRetryUserStates(contextMessages)
 	promptScope := buildPromptScope(contextMessages, prefetch.snapshot, compactPolicy)
-	promptMessages := s.applyContextTokenBudget(promptScope.activeMessages(), route.UpstreamModel, route.ModelCapabilitiesJSON)
+	promptMessages := s.applyContextTokenBudget(promptScope.activeMessages(), route.UpstreamModel, route.ModelCapabilitiesJSON, reasoningContentPassback)
 	ragQuery := buildRAGQuery(promptMessages, input.Content, cfg.RAGQueryHistoryTurns)
 
 	conversationFileIDs := collectConversationFileIDs(promptMessages, input.FileIDs)
@@ -490,7 +513,9 @@ func (s *Service) sendMessageInternal(
 	}
 
 	// 构建历史消息序列（不含系统注入）
-	historyMsgs := historyMessagesFromDomain(promptMessages)
+	historyMsgs := historyMessagesFromDomain(promptMessages, historyMessageOptions{
+		ReasoningContentPassback: reasoningContentPassback,
+	})
 	if len(historyMsgs) == 0 {
 		historyMsgs = append(historyMsgs, llm.Message{
 			Role:    "user",
@@ -500,7 +525,7 @@ func (s *Service) sendMessageInternal(
 
 	// ContextAssembler 只承载真正的系统级行为指令；资料型上下文稍后进入用户 XML。
 	assembler := NewContextAssembler(int64(cfg.ContextMaxInputTokens))
-	systemPrompt := resolveMessageSystemPromptInjection(cfg, route, conversation.ProjectSystemPrompt, input.HTMLVisualPromptEnabled, input.HTMLVisualColorMode)
+	systemPrompt := resolveMessageSystemPromptInjection(cfg, route, conversation.ProjectSystemPrompt, input.HTMLVisualPromptEnabled)
 	if systemPrompt.Content != "" {
 		if systemPrompt.InlineToUser {
 			historyMsgs = inlineSystemPromptIntoLatestUserMessage(historyMsgs, systemPrompt.Content)
@@ -734,6 +759,7 @@ func (s *Service) sendMessageInternal(
 		AttributionReferer:  attributionReferer,
 		AttributionTitle:    attributionTitle,
 	}
+	responsesBackgroundRouteConfig = routeConfig
 	filteredOptions = filterModelOptions(input.Options, route.Protocol, modelOptionPolicyConfig{
 		Mode:                  cfg.ModelOptionPolicyMode,
 		AllowedPathsJSON:      cfg.ModelOptionAllowedPaths,
@@ -746,6 +772,10 @@ func (s *Service) sendMessageInternal(
 		Messages:       llmMessages,
 		Tools:          toolRuntime.definitions,
 		Options:        filteredOptions,
+	}
+	if supportsOpenAIResponsesBackgroundMode(route) {
+		generateInput.ResponsesBackground = true
+		sendSpan.SetAttributes(attribute.Bool("conversation.responses_background", true))
 	}
 	fullLLMMessages := llmMessages
 	applyOpenAIResponsesInstructions(route, routeConfig.Endpoint, &generateInput)
@@ -844,6 +874,11 @@ func (s *Service) sendMessageInternal(
 		}
 		callPromptShape := summarizePromptShape(callPromptMode, currentInput.Messages, currentInput.Messages, currentInput.PreviousResponseID)
 		usageAccumulator.beginCall(currentInput)
+		if currentInput.ResponsesBackground {
+			responsesBackgroundRecovery = openAIResponsesBackgroundRecoveryState{Enabled: true}
+		} else {
+			responsesBackgroundRecovery = openAIResponsesBackgroundRecoveryState{}
+		}
 		generationCtx, generationSpan := platformtracing.Start(ctx, "conversation.llm.generate",
 			trace.WithAttributes(append([]attribute.KeyValue{
 				attribute.Int64("conversation.id", int64(input.ConversationID)),
@@ -852,6 +887,7 @@ func (s *Service) sendMessageInternal(
 				attribute.String("llm.endpoint", routeConfig.Endpoint),
 				attribute.Bool("llm.stream", streamRequested && streamSupported),
 				attribute.Bool("llm.tools_disabled", currentInput.DisableTools),
+				attribute.Bool("llm.responses_background", currentInput.ResponsesBackground),
 				attribute.Int("llm.message_count", len(currentInput.Messages)),
 				attribute.Int("llm.tool_count", len(currentInput.Tools)),
 			}, promptShapeTraceAttributes("llm.prompt", callPromptShape)...)...),
@@ -914,6 +950,11 @@ func (s *Service) sendMessageInternal(
 		callStreamUsage := llm.Usage{}
 		upstreamCallStarted = true
 		output, streamErr := s.llmClient.GenerateStream(generationCtx, routeConfig, currentInput, func(event llm.GenerateStreamEvent) error {
+			if currentInput.ResponsesBackground {
+				if responseID := strings.TrimSpace(event.ResponseID); responseID != "" {
+					responsesBackgroundRecovery.ResponseID = responseID
+				}
+			}
 			if s.isMessageGenerationCanceled(generationCtx, runID) {
 				return ErrMessageGenerationCanceled
 			}
@@ -922,11 +963,19 @@ func (s *Service) sendMessageInternal(
 				// 这里先换算成本次调用内增量，再累加成本轮消息总量，保证实时展示和最终账单口径一致。
 				usageDelta := diffLLMUsage(event.Usage, callStreamUsage)
 				callStreamUsage = event.Usage
+				if currentInput.ResponsesBackground {
+					responsesBackgroundRecovery.ObservedUsage = callStreamUsage
+				}
 				currentUsage := usageAccumulator.addObservedUsage(usageDelta)
 				if input.OnEvent != nil {
 					if err := emitLLMUsageEvent(input.OnEvent, currentUsage); err != nil {
 						return err
 					}
+				}
+			}
+			if event.GeneratedImage != nil {
+				if err := emitMediaImageDelta(input.OnEvent, event); err != nil {
+					return err
 				}
 			}
 			if traceRecorder != nil && event.Reasoning != nil && event.Reasoning.Text != "" {
@@ -1017,6 +1066,25 @@ func (s *Service) sendMessageInternal(
 	if handleCanceledGeneration(err) {
 		return nil, retErr
 	}
+	if err != nil && generateInput.ResponsesBackground &&
+		strings.TrimSpace(streamedText.String()) == "" &&
+		shouldRetryWithoutResponsesBackground(err) {
+		if s.logger != nil {
+			s.logger.Warn("openai_responses_background_rejected_retry_standard",
+				zap.String("trace_id", traceid.FromContext(ctx)),
+				zap.Uint("conversation_id", input.ConversationID),
+				zap.String("protocol", route.Protocol),
+				zap.String("upstream_name", route.UpstreamName),
+				zap.Error(err),
+			)
+		}
+		generateInput.ResponsesBackground = false
+		responsesBackgroundRecovery = openAIResponsesBackgroundRecoveryState{}
+		upstreamOutput, err = runGenerate(generateInput)
+		if handleCanceledGeneration(err) {
+			return nil, retErr
+		}
+	}
 	if err != nil && strings.TrimSpace(generateInput.PreviousResponseID) != "" &&
 		strings.TrimSpace(streamedText.String()) == "" &&
 		shouldRetryWithoutPreviousResponseID(err) {
@@ -1078,27 +1146,51 @@ func (s *Service) sendMessageInternal(
 	}
 	llmCallCount := 1
 	toolLedger := newToolExecutionLedger()
+	toolHistoryTrimmedForRun := false
 
 	for len(upstreamOutput.ToolCalls) > 0 && llmCallCount < maxLLMCalls && remainingToolCalls > 0 {
+		pendingToolCalls := upstreamOutput.ToolCalls
+		if len(pendingToolCalls) > remainingToolCalls {
+			pendingToolCalls = pendingToolCalls[:remainingToolCalls]
+		}
+		reasoningContent := ""
+		if reasoningContentPassback {
+			reasoningContent = outputReasoningContent(upstreamOutput)
+		}
+		assistantToolMessage := llm.Message{
+			Role:             "assistant",
+			Content:          assistantText,
+			ReasoningContent: reasoningContent,
+			ToolCalls:        pendingToolCalls,
+		}
+		toolResultTokenBudget := resolveToolResultTokenBudget(
+			generateInput,
+			llmMessages,
+			assistantToolMessage,
+			route.UpstreamModel,
+			route.ModelCapabilitiesJSON,
+		)
 		toolCtx, toolSpan := platformtracing.Start(ctx, "conversation.tool.execute",
 			trace.WithAttributes(
 				attribute.Int64("conversation.id", int64(input.ConversationID)),
 				attribute.Int64("user.id", int64(input.UserID)),
 				attribute.Int("conversation.tool.request_count", len(upstreamOutput.ToolCalls)),
 				attribute.Int("conversation.tool.remaining_count", remainingToolCalls),
+				attribute.Int64("conversation.tool.result_token_budget", toolResultTokenBudget),
 			),
 		)
 		toolResult := s.executeAssistantToolCalls(toolCtx, executeAssistantToolCallsInput{
-			UserID:         input.UserID,
-			ConversationID: input.ConversationID,
-			MessageID:      assistantMessage.ID,
-			RequestID:      input.RequestID,
-			RunID:          runID,
-			ToolCalls:      upstreamOutput.ToolCalls,
-			ToolCallLimit:  remainingToolCalls,
-			TraceRecorder:  traceRecorder,
-			Bindings:       toolRuntime.bindings,
-			Ledger:         toolLedger,
+			UserID:            input.UserID,
+			ConversationID:    input.ConversationID,
+			MessageID:         assistantMessage.ID,
+			RequestID:         input.RequestID,
+			RunID:             runID,
+			ToolCalls:         pendingToolCalls,
+			ToolCallLimit:     remainingToolCalls,
+			TraceRecorder:     traceRecorder,
+			Bindings:          toolRuntime.bindings,
+			Ledger:            toolLedger,
+			ResultTokenBudget: toolResultTokenBudget,
 		})
 		toolSpan.SetAttributes(
 			attribute.Int("conversation.tool.executed_count", len(toolResult.Rows)),
@@ -1118,22 +1210,35 @@ func (s *Service) sendMessageInternal(
 		if len(toolResult.ToolResults) == 0 {
 			break
 		}
-		reasoningContent := ""
-		if route.ReasoningContentPassback {
-			reasoningContent = outputReasoningContent(upstreamOutput)
-		}
+		assistantToolMessage.ToolCalls = toolResult.ExecutedToolCalls
 		llmMessages = append(llmMessages,
-			llm.Message{
-				Role:             "assistant",
-				Content:          assistantText,
-				ReasoningContent: reasoningContent,
-				ToolCalls:        toolResult.ExecutedToolCalls,
-			},
+			assistantToolMessage,
 			llm.Message{
 				Role:        "tool",
 				ToolResults: toolResult.ToolResults,
 			},
 		)
+		var toolHistoryTrimmed bool
+		llmMessages, toolHistoryTrimmed = trimToolFollowUpHistory(
+			generateInput,
+			llmMessages,
+			route.UpstreamModel,
+			route.ModelCapabilitiesJSON,
+		)
+		if toolHistoryTrimmed {
+			toolHistoryTrimmedForRun = true
+			sendSpan.SetAttributes(attribute.Bool("conversation.tool.history_trimmed", true))
+		}
+		var toolResultsRebalanced bool
+		llmMessages, toolResultsRebalanced = rebalanceToolFollowUpResults(
+			generateInput,
+			llmMessages,
+			route.UpstreamModel,
+			route.ModelCapabilitiesJSON,
+		)
+		if toolResultsRebalanced {
+			sendSpan.SetAttributes(attribute.Bool("conversation.tool.results_rebalanced", true))
+		}
 
 		followUpInput := generateInput
 		if llmCallCount+1 >= maxLLMCalls {
@@ -1142,7 +1247,7 @@ func (s *Service) sendMessageInternal(
 			followUpInput.DisableTools = true
 			followUpInput.PreviousResponseID = ""
 			applyOpenAIResponsesInstructions(route, routeConfig.Endpoint, &followUpInput)
-		} else if routeConfig.Endpoint == llm.EndpointResponses && supportsPreviousResponseIDRoute(route) && strings.TrimSpace(upstreamOutput.ResponseID) != "" {
+		} else if !toolHistoryTrimmed && !toolResultsRebalanced && routeConfig.Endpoint == llm.EndpointResponses && supportsPreviousResponseIDRoute(route) && strings.TrimSpace(upstreamOutput.ResponseID) != "" {
 			followUpInput.PreviousResponseID = strings.TrimSpace(upstreamOutput.ResponseID)
 			followUpInput.Messages = []llm.Message{{Role: "tool", ToolResults: toolResult.ToolResults}}
 		} else {
@@ -1212,7 +1317,7 @@ func (s *Service) sendMessageInternal(
 		retErr = ErrToolRunFinalAnswerMissing
 		return nil, retErr
 	}
-	if strings.TrimSpace(assistantText) == "" {
+	if strings.TrimSpace(assistantText) == "" && len(upstreamOutput.GeneratedImages) == 0 {
 		retErr = ErrUpstreamEmptyResponse
 		return nil, retErr
 	}
@@ -1223,6 +1328,10 @@ func (s *Service) sendMessageInternal(
 		retErr = err
 		return nil, err
 	}
+	assistantReasoningContent := ""
+	if reasoningContentPassback {
+		assistantReasoningContent = outputReasoningContent(upstreamOutput)
+	}
 	statefulPromptFingerprint := buildPromptStateFingerprint(promptStateFingerprintInput{
 		Protocol:          route.Protocol,
 		Endpoint:          routeConfig.Endpoint,
@@ -1231,10 +1340,16 @@ func (s *Service) sendMessageInternal(
 		PlatformModelName: conversation.Model,
 		ContextConfig:     statefulContextConfig,
 		ContextState:      statefulContextState,
-		Messages:          buildNextStatefulPrefixMessages(fullLLMMessages, input.Content, assistantText),
+		Messages:          buildNextStatefulPrefixMessages(fullLLMMessages, input.Content, assistantText, assistantReasoningContent),
 		Tools:             toolRuntime.definitions,
 		Options:           filteredOptions,
 	})
+	responseIDForPersistence := upstreamOutput.ResponseID
+	// 历史裁剪后的上游 response 不再代表数据库可重建的完整历史，禁止跨轮复用。
+	if toolHistoryTrimmedForRun {
+		responseIDForPersistence = ""
+		statefulPromptFingerprint = ""
+	}
 
 	run.InputTokens = effectiveInputTokens
 	run.OutputTokens = effectiveOutputTokens
@@ -1284,13 +1399,15 @@ func (s *Service) sendMessageInternal(
 		UserMessage:               userMessage,
 		AssistantMessage:          assistantMessage,
 		AssistantText:             assistantText,
+		AssistantReasoningContent: assistantReasoningContent,
+		GeneratedImages:           upstreamOutput.GeneratedImages,
 		InputTokens:               effectiveInputTokens,
 		CacheReadTokens:           totalUsage.CacheReadTokens,
 		CacheWriteTokens:          totalUsage.CacheWriteTokens,
 		OutputTokens:              effectiveOutputTokens,
 		ReasoningTokens:           totalUsage.ReasoningTokens,
 		AssistantLatency:          assistantLatencyMS,
-		ResponseID:                upstreamOutput.ResponseID,
+		ResponseID:                responseIDForPersistence,
 		StatefulPromptFingerprint: statefulPromptFingerprint,
 		ToolCallRows:              toolCallRows,
 		PersistedToolCallKeys:     persistedToolCallKeys,
@@ -1315,33 +1432,9 @@ func (s *Service) sendMessageInternal(
 		Messages:            compactMessages,
 		PromptTokenEstimate: estimatedPromptTokens,
 	}
+	var postBillingCompaction *postBillingCompactionTask
 	if !compactPolicy.EffectiveEnabled() {
 		// 用户已关闭自动压缩，仅完成 trace 记录
-		if traceRecorder != nil {
-			traceRecorder.complete()
-			traceRecorder.attachToMessage(assistantMessage)
-		}
-	} else if compactCfg.CompactAsyncEnabled {
-		// 异步压缩：移出响应关键路径，不阻塞流式返回
-		compactPlatformModelName := s.resolveTextTaskModel(ctx, compactCfg.CompactTaskModel, conversation.Model, input.UserID, input.ConversationID, strings.TrimSpace(input.RequestID))
-		compactInput.PlatformModelName = compactPlatformModelName
-		go func() {
-			asyncCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			asyncCtx = withBasicServiceBillingContext(asyncCtx, input.UserID, input.ConversationID)
-			if compactSnapshot, compactErr := s.compactSvc.MaybeCompactConversation(asyncCtx, compactInput); compactErr == nil && compactSnapshot != nil {
-				// 压缩后清空 LastResponseID：Responses API 有状态会话链已失效，需重传
-				s.invalidateSnapshotCache(input.ConversationID) // 新 Snapshot 已生成，失效缓存
-				_ = s.repo.UpdateConversationLastResponseID(asyncCtx, input.ConversationID, "")
-				s.persistSnapshotContextArtifact(asyncCtx, snapshotContextArtifactInput{
-					ConversationID: input.ConversationID,
-					UserID:         input.UserID,
-					MessageID:      assistantMessage.ID,
-					RunID:          runID,
-					Snapshot:       compactSnapshot,
-				})
-			}
-		}()
 		if traceRecorder != nil {
 			traceRecorder.complete()
 			traceRecorder.attachToMessage(assistantMessage)
@@ -1349,37 +1442,22 @@ func (s *Service) sendMessageInternal(
 	} else {
 		compactPlatformModelName := s.resolveTextTaskModel(ctx, compactCfg.CompactTaskModel, conversation.Model, input.UserID, input.ConversationID, strings.TrimSpace(input.RequestID))
 		compactInput.PlatformModelName = compactPlatformModelName
-		compactCtx := withBasicServiceBillingContext(ctx, input.UserID, input.ConversationID)
-		if snapshot, snapshotErr := s.compactSvc.MaybeCompactConversation(compactCtx, compactInput); snapshotErr == nil && snapshot != nil {
-			// 压缩后清空 LastResponseID：Responses API 有状态会话链已失效，需重传
-			s.invalidateSnapshotCache(input.ConversationID) // 新 Snapshot 已生成，失效缓存
-			_ = s.repo.UpdateConversationLastResponseID(compactCtx, input.ConversationID, "")
-			s.persistSnapshotContextArtifact(compactCtx, snapshotContextArtifactInput{
-				ConversationID: input.ConversationID,
-				UserID:         input.UserID,
-				MessageID:      assistantMessage.ID,
-				RunID:          runID,
-				Snapshot:       snapshot,
-			})
-			if traceRecorder != nil {
-				summary, markdown, payload := buildCompactionProcessTrace(snapshot)
-				traceRecorder.appendProcessSection(summary, markdown, payload, messageTraceStatusStreaming)
-			}
-			// 通知前端压缩完成（同步路径仍在 SSE 流中，可发送事件）
-			previewLen := len([]rune(snapshot.SummaryText))
-			if previewLen > 80 {
-				previewLen = 80
-			}
-			emitEvent(input.OnEvent, "compact_done", map[string]interface{}{
-				"method":          snapshot.Strategy,
-				"freed_tokens":    snapshot.SourceTokens - snapshot.SummaryTokens,
-				"kept_turns":      compactCfg.ContextCompactPreserve,
-				"summary_preview": string([]rune(snapshot.SummaryText)[:previewLen]),
-			})
+		postBillingCompaction = &postBillingCompactionTask{
+			Async:          compactCfg.CompactAsyncEnabled,
+			Input:          compactInput,
+			ConversationID: input.ConversationID,
+			UserID:         input.UserID,
+			MessageID:      assistantMessage.ID,
+			RunID:          runID,
+			PreserveTurns:  compactCfg.ContextCompactPreserve,
+			OnEvent:        input.OnEvent,
+			TraceRecorder:  traceRecorder,
 		}
-		if traceRecorder != nil {
+		if compactCfg.CompactAsyncEnabled && traceRecorder != nil {
 			traceRecorder.complete()
 			traceRecorder.attachToMessage(assistantMessage)
+			postBillingCompaction.TraceRecorder = nil
+			postBillingCompaction.OnEvent = nil
 		}
 	}
 
@@ -1395,24 +1473,25 @@ func (s *Service) sendMessageInternal(
 	}
 
 	return &SendMessageResult{
-		UserMessage:         *userMessage,
-		AssistantMessage:    *assistantMessage,
-		MetadataRefreshHint: conversationMetadataRefreshHint(*conversation, *userMessage),
-		Billable:            true,
-		UpstreamID:          run.UpstreamID,
-		UpstreamName:        run.UpstreamName,
-		PlatformModelName:   route.PlatformModelName,
-		RoutedBindingCode:   route.BindingCode,
-		UpstreamModelName:   route.UpstreamModel,
-		UpstreamProtocol:    route.Protocol,
-		EffectiveOptions:    filteredOptions,
-		UsageSpeed:          totalUsage.Speed,
-		UsageServiceTier:    totalUsage.ServiceTier,
-		RawUsageJSON:        totalUsage.RawUsageJSON,
-		CacheWrite5mTokens:  totalUsage.CacheWrite5mTokens,
-		CacheWrite1hTokens:  totalUsage.CacheWrite1hTokens,
-		ServerSideToolUsage: totalServerSideToolUsage,
-		LatencyMS:           time.Since(startedAt).Milliseconds(),
-		StartedAt:           startedAt,
+		UserMessage:           *userMessage,
+		AssistantMessage:      *assistantMessage,
+		MetadataRefreshHint:   s.resolveConversationMetadataRefreshHint(ctx, *conversation, *userMessage),
+		Billable:              true,
+		UpstreamID:            run.UpstreamID,
+		UpstreamName:          run.UpstreamName,
+		PlatformModelName:     route.PlatformModelName,
+		RoutedBindingCode:     route.BindingCode,
+		UpstreamModelName:     route.UpstreamModel,
+		UpstreamProtocol:      route.Protocol,
+		EffectiveOptions:      filteredOptions,
+		UsageSpeed:            totalUsage.Speed,
+		UsageServiceTier:      totalUsage.ServiceTier,
+		RawUsageJSON:          totalUsage.RawUsageJSON,
+		CacheWrite5mTokens:    totalUsage.CacheWrite5mTokens,
+		CacheWrite1hTokens:    totalUsage.CacheWrite1hTokens,
+		ServerSideToolUsage:   totalServerSideToolUsage,
+		LatencyMS:             time.Since(startedAt).Milliseconds(),
+		StartedAt:             startedAt,
+		postBillingCompaction: postBillingCompaction,
 	}, nil
 }

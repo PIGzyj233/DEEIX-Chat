@@ -66,6 +66,7 @@ type Modules struct {
 	Settings     *settingshttp.Module
 	User         *userhttp.Module
 	UserSettings *usersettingshttp.Module
+	StartupLog   func(*zap.Logger)
 }
 
 // NewEngine 创建并注册 API 路由。
@@ -95,7 +96,7 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 	})))
 	engine.Use(middleware.RequestID())
 	engine.Use(middleware.AccessLog(log))
-	engine.Use(middleware.SecurityHeaders(snapshot.Env))
+	engine.Use(middleware.SecurityHeaders())
 	engine.Use(middleware.CORS(snapshot.CORSAllowOrigin))
 
 	engine.GET("/healthz", func(c *gin.Context) {
@@ -208,6 +209,12 @@ func NewEngine(cfg *config.Runtime, log *zap.Logger, modules Modules, hc HealthC
 		}
 	}
 
+	if modules.StartupLog != nil {
+		modules.StartupLog(log)
+	}
+	if modules.Settings != nil {
+		modules.Settings.RegisterFrontendRoutes(engine)
+	}
 	registerFrontendStatic(engine, snapshot.FrontendDistDir, log)
 
 	return engine, nil

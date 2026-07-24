@@ -340,12 +340,14 @@
   },
   "chatPage": {
     "defaultModel": {
-      "sectionTitle": "默认模型",
+      "sectionTitle": "基础会话",
       "title": "新会话默认模型",
       "description": "开启新对话时预选的模型。留空则使用系统推荐的第一个可用模型。",
       "systemRecommended": "系统默认",
       "autoTitle": "自动生成标题",
-      "autoTitleDescription": "关闭后，新对话使用第一条消息的前 16 个字符作为标题。"
+      "autoTitleDescription": "关闭后，新对话使用第一条消息的前 16 个字符作为标题。",
+      "autoLabels": "自动生成标签",
+      "autoLabelsDescription": "关闭后，系统将不再自动生成会话标签，可减少辅助模型调用及相应的 Token 消耗。"
     },
     "input": {
       "sectionTitle": "输入与发送",
@@ -404,7 +406,9 @@
     "context": {
       "sectionTitle": "上下文管理",
       "autoCompactTitle": "自动压缩上下文",
-      "autoCompactDescription": "开启后，当对话超过轮次或 Token 阈值时，系统会自动将较早消息压缩为摘要，并保留最近几轮原文，以减少上下文。关闭后，将不会自动压缩对话上下文。"
+      "autoCompactDescription": "开启后，当对话超过轮次或 Token 阈值时，系统会自动将较早消息压缩为摘要，并保留最近几轮原文，以减少上下文。关闭后，将不会自动压缩对话上下文。",
+      "reasoningPassbackTitle": "回传推理上下文",
+      "reasoningPassbackDescription": "开启后，支持的 Chat Completions 推理模型会在后续轮次携带上一轮推理内容，以提升多步推理连贯性。"
     },
     "file": {
       "sectionTitle": "文件处理",
@@ -502,6 +506,7 @@
       "monthly": "按月",
       "dailyUsage": "每日用量",
       "monthlyUsage": "月度用量",
+      "otherModels": "其他",
       "empty": "暂无用量数据。",
       "metrics": {
         "totalCost": "总费用",
@@ -511,7 +516,8 @@
       },
       "tooltip": {
         "cost": "费用",
-        "calls": "调用"
+        "calls": "调用",
+        "latency": "平均耗时"
       }
     },
     "usageLog": {

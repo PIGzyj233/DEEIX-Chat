@@ -47,10 +47,10 @@ import type { ImportOpenWebUIUsersData, ImportOpenWebUIUsersRequest } from "@/fe
 import { resolveAvatarImageSrc } from "@/shared/lib/avatar";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
+import { useDialogSnapshot } from "@/shared/hooks/use-dialog-snapshot";
 import { TimeZoneSelect } from "@/shared/components/time-zone-select";
-import type { AdminUserRole, AdminUserStatus } from "@/features/admin/api/admin.types";
+import type { AdminUserDTO, AdminUserRole, AdminUserStatus } from "@/features/admin/api/admin.types";
 import type { AdminBillingMode } from "@/features/admin/api/billing.types";
-import type { UserDTO } from "@/shared/api/auth.types";
 
 import { AccountAvatarEditorDialog } from "./accounts-avatar-dialog";
 import { AccountConfirmationDialog } from "./accounts-confirm-dialog";
@@ -197,7 +197,7 @@ function BulkActionControlRow({
 }
 
 type AccountsUsersProps = {
-  items: UserDTO[];
+  items: AdminUserDTO[];
   total: number;
   page: number;
   setPage: (value: number) => void;
@@ -208,12 +208,12 @@ type AccountsUsersProps = {
   setQuery: (value: string) => void;
   loading: boolean;
   onLoadUsers: () => Promise<void>;
-  onSetUsers: React.Dispatch<React.SetStateAction<UserDTO[]>>;
+  onSetUsers: React.Dispatch<React.SetStateAction<AdminUserDTO[]>>;
   onSetTotal: React.Dispatch<React.SetStateAction<number>>;
 };
 
 type UserTableRowProps = {
-  item: UserDTO;
+  item: AdminUserDTO;
   checked: boolean;
   billingMode: AdminBillingMode;
   inlineRolePending: boolean;
@@ -224,12 +224,12 @@ type UserTableRowProps = {
   canManage: boolean;
   onToggleSelectedUser: (userID: number, checked: boolean) => void;
   onInlinePatch: (
-    item: UserDTO,
+    item: AdminUserDTO,
     field: "role" | "status",
-    payload: Partial<Pick<UserDTO, "role" | "status">>,
+    payload: Partial<Pick<AdminUserDTO, "role" | "status">>,
   ) => Promise<void>;
-  onOpenAvatar: (user: UserDTO) => void;
-  onOpenEdit: (user: UserDTO) => void;
+  onOpenAvatar: (user: AdminUserDTO) => void;
+  onOpenEdit: (user: AdminUserDTO) => void;
 };
 
 const UserTableRow = React.memo(function UserTableRow({
@@ -301,7 +301,7 @@ const UserTableRow = React.memo(function UserTableRow({
           <Combobox
             items={rowRoleOptions}
             value={item.role}
-            onValueChange={(value) => void onInlinePatch(item, "role", { role: value as UserDTO["role"] })}
+            onValueChange={(value) => void onInlinePatch(item, "role", { role: value as AdminUserDTO["role"] })}
             disabled={disabled || inlineRolePending}
           >
             <ComboboxInput
@@ -329,7 +329,7 @@ const UserTableRow = React.memo(function UserTableRow({
             items={USER_STATUS_OPTIONS}
             value={item.status}
             itemToStringLabel={resolveUserStatusLabel}
-            onValueChange={(value) => void onInlinePatch(item, "status", { status: value as UserDTO["status"] })}
+            onValueChange={(value) => void onInlinePatch(item, "status", { status: value as AdminUserDTO["status"] })}
             disabled={disabled || inlineStatusPending}
           >
             <ComboboxInput
@@ -514,6 +514,8 @@ export function AccountsUsers({
     onSetUsers,
     onSetTotal,
   });
+  const stableEditDialogTarget = useDialogSnapshot(editDialogTarget);
+  const stableResetPasswordDraft = useDialogSnapshot(resetDialogTarget ? resetPasswordDraft : null) ?? "";
   const virtualRows = useVirtualTableRows(filteredItems, {
     enabled: filteredItems.length > 100,
     estimateSize: 40,
@@ -945,16 +947,16 @@ export function AccountsUsers({
         onSubmit={handleImportOpenWebUI}
       />
 
-      {editDialogTarget ? (
+      {stableEditDialogTarget ? (
         <EditUserSheet
-          open
+          open={Boolean(editDialogTarget)}
           onOpenChange={(open) => {
             if (!open && pendingAction !== "edit") {
               setEditDialogTarget(null);
             }
           }}
           pending={pendingAction === "edit"}
-          editDialogTarget={editDialogTarget}
+          editDialogTarget={stableEditDialogTarget}
           editPayload={editPayload}
           setEditPayload={setEditPayload}
           billingMode={billingMode}
@@ -966,27 +968,27 @@ export function AccountsUsers({
           onOpenEditAvatarDialog={() => {
             setAvatarDialog({
               mode: "edit",
-              target: editDialogTarget,
-              value: editPayload.avatarURL.trim() || editDialogTarget.avatarURL.trim(),
+              target: stableEditDialogTarget,
+              value: editPayload.avatarURL.trim() || stableEditDialogTarget.avatarURL.trim(),
             });
           }}
           onOpenResetPasswordDialog={() => {
-            setResetDialogTarget(editDialogTarget);
+            setResetDialogTarget(stableEditDialogTarget);
             setResetPasswordDraft("");
           }}
           onOpenResetTwoFactorDialog={() => {
-            setResetTwoFactorDialogTarget(editDialogTarget);
+            setResetTwoFactorDialogTarget(stableEditDialogTarget);
           }}
           onOpenRevokeDialog={() => {
-            setRevokeDialogTarget(editDialogTarget);
+            setRevokeDialogTarget(stableEditDialogTarget);
           }}
           onOpenDeleteDialog={() => {
-            setDeleteDialogTarget(editDialogTarget);
+            setDeleteDialogTarget(stableEditDialogTarget);
           }}
-          resetPasswordPending={pendingAction === "reset-password" && actionUserID === editDialogTarget.id}
-          resetTwoFactorPending={pendingAction === "reset-2fa" && actionUserID === editDialogTarget.id}
-          revokePending={pendingAction === "revoke-sessions" && actionUserID === editDialogTarget.id}
-          deletePending={pendingAction === "delete" && actionUserID === editDialogTarget.id}
+          resetPasswordPending={pendingAction === "reset-password" && actionUserID === stableEditDialogTarget.id}
+          resetTwoFactorPending={pendingAction === "reset-2fa" && actionUserID === stableEditDialogTarget.id}
+          revokePending={pendingAction === "revoke-sessions" && actionUserID === stableEditDialogTarget.id}
+          deletePending={pendingAction === "delete" && actionUserID === stableEditDialogTarget.id}
           resolveUserInitial={resolveUserInitial}
         />
       ) : null}
@@ -1000,7 +1002,7 @@ export function AccountsUsers({
           }
         }}
         pending={pendingAction === "reset-password"}
-        password={resetPasswordDraft}
+        password={stableResetPasswordDraft}
         onPasswordChange={setResetPasswordDraft}
         onConfirm={() => void onResetPassword()}
         onCancel={() => {

@@ -10,6 +10,7 @@ type Conversation struct {
 	PublicID              string     `gorm:"size:32;not null;default:'';index:idx_chat_conversations_public_id;comment:公开会话ID"`
 	Title                 string     `gorm:"size:255;not null;default:'';comment:会话标题"`
 	LabelsJSON            string     `gorm:"type:text;not null;default:'[]';comment:会话标签JSON"`
+	LabelsManuallyManaged bool       `gorm:"not null;default:false;comment:会话标签是否已由用户手动管理"`
 	Model                 string     `gorm:"size:128;not null;default:'';comment:模型名称"`
 	Provider              string     `gorm:"size:32;not null;default:'';index:idx_chat_conversations_provider;comment:模型提供商"`
 	SessionKey            string     `gorm:"size:128;not null;default:'';uniqueIndex:idx_chat_conversations_session_key;comment:会话上下文键"`
@@ -31,20 +32,45 @@ func (Conversation) TableName() string {
 // ConversationProject 存储用户会话项目分组。
 type ConversationProject struct {
 	BaseModel
-	UserID       uint   `gorm:"not null;index:idx_chat_conversation_projects_user_id;comment:用户ID"`
-	PublicID     string `gorm:"size:32;not null;default:'';uniqueIndex:idx_chat_conversation_projects_public_id;comment:公开项目ID"`
-	Name         string `gorm:"size:80;not null;default:'';comment:项目名称"`
-	Description  string `gorm:"size:255;not null;default:'';comment:项目描述"`
-	SystemPrompt string `gorm:"type:text;not null;default:'';comment:项目级系统提示词"`
-	Color        string `gorm:"size:32;not null;default:'';comment:项目颜色"`
-	Icon         string `gorm:"size:32;not null;default:'';comment:项目图标"`
-	SortOrder    int    `gorm:"not null;default:0;index:idx_chat_conversation_projects_sort_order;comment:展示顺序"`
-	Status       string `gorm:"size:32;not null;default:'active';index:idx_chat_conversation_projects_status;comment:项目状态(active/archived)"`
+	UserID         uint   `gorm:"not null;index:idx_chat_conversation_projects_user_id;comment:用户ID"`
+	PublicID       string `gorm:"size:32;not null;default:'';uniqueIndex:idx_chat_conversation_projects_public_id;comment:公开项目ID"`
+	Name           string `gorm:"size:80;not null;default:'';comment:项目名称"`
+	Description    string `gorm:"size:255;not null;default:'';comment:项目描述"`
+	SystemPrompt   string `gorm:"type:text;not null;default:'';comment:项目级系统提示词"`
+	MCPDefaultMode string `gorm:"size:16;not null;default:'inherit';comment:MCP默认模式(inherit/custom)"`
+	Color          string `gorm:"size:32;not null;default:'';comment:项目颜色"`
+	Icon           string `gorm:"size:32;not null;default:'';comment:项目图标"`
+	SortOrder      int    `gorm:"not null;default:0;index:idx_chat_conversation_projects_sort_order;comment:展示顺序"`
+	Status         string `gorm:"size:32;not null;default:'active';index:idx_chat_conversation_projects_status;comment:项目状态(active/archived)"`
 }
 
 // TableName 指定表名。
 func (ConversationProject) TableName() string {
 	return "chat_conversation_projects"
+}
+
+// ConversationProjectMCPTool 记录项目默认启用的 MCP 工具。
+type ConversationProjectMCPTool struct {
+	ProjectID uint `gorm:"primaryKey;comment:项目ID"`
+	ToolID    uint `gorm:"primaryKey;index:idx_project_mcp_tools_tool;comment:MCP工具ID"`
+	SortOrder int  `gorm:"not null;default:0;comment:项目内排序"`
+}
+
+// TableName 指定项目 MCP 工具关联表名。
+func (ConversationProjectMCPTool) TableName() string {
+	return "chat_conversation_project_mcp_tools"
+}
+
+// ConversationProjectSkill 记录项目默认加载的 Skill。
+type ConversationProjectSkill struct {
+	ProjectID uint `gorm:"primaryKey;comment:项目ID"`
+	SkillID   uint `gorm:"primaryKey;index:idx_project_skills_skill;comment:Skill ID"`
+	SortOrder int  `gorm:"not null;default:0;comment:项目内排序"`
+}
+
+// TableName 指定项目 Skill 关联表名。
+func (ConversationProjectSkill) TableName() string {
+	return "chat_conversation_project_skills"
 }
 
 // ConversationShare 存储会话公开分享快照。
@@ -79,6 +105,7 @@ type Message struct {
 	Role              string     `gorm:"size:32;not null;default:'';index:idx_chat_messages_role;comment:消息角色(user/assistant/system/tool)"`
 	ContentType       string     `gorm:"size:32;not null;default:'';comment:消息内容类型"`
 	Content           string     `gorm:"type:text;not null;default:'';comment:消息内容"`
+	ReasoningContent  string     `gorm:"type:text;not null;default:'';comment:上游推理内容回灌上下文"`
 	BranchReason      string     `gorm:"size:32;not null;default:'default';index:idx_chat_messages_branch_reason;comment:分支来源(default/retry/edit)"`
 	SourceMessageID   *uint      `gorm:"index:idx_chat_messages_source_message_id;comment:来源消息ID(重试/编辑源)"`
 	TokenUsage        int64      `gorm:"not null;default:0;comment:token总消耗"`
@@ -156,7 +183,7 @@ type FileObject struct {
 	FileName               string     `gorm:"size:255;not null;default:'';comment:文件名"`
 	MimeType               string     `gorm:"size:128;not null;default:'';comment:客户端声明媒体类型"`
 	DetectedMIME           string     `gorm:"size:128;not null;default:'';index:idx_file_objects_detected_mime;comment:后端探测媒体类型"`
-	FileCategory           string     `gorm:"size:32;not null;default:'unknown';index:idx_file_objects_file_category;comment:文件分类(image/pdf/word/excel/text/unknown)"`
+	FileCategory           string     `gorm:"size:32;not null;default:'unknown';index:idx_file_objects_file_category;comment:文件分类(image/pdf/word/presentation/excel/text/unknown)"`
 	SizeBytes              int64      `gorm:"not null;default:0;comment:文件大小(Byte)"`
 	SHA256                 string     `gorm:"size:64;not null;default:'';index:idx_file_objects_sha256;comment:文件SHA256"`
 	StoragePath            string     `gorm:"size:512;not null;default:'';comment:存储路径"`

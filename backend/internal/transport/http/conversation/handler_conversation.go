@@ -1,15 +1,21 @@
 package conversation
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	appconversation "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/application/conversation"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/response"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/transport/http/middleware"
 	"github.com/gin-gonic/gin"
 )
+
+const maxConversationSearchQueryRunes = 200
 
 // CreateConversation godoc
 // @Summary 创建会话
@@ -89,6 +95,50 @@ func (h *Handler) ListConversations(c *gin.Context) {
 		results = append(results, toConversationResponse(&items[i]))
 	}
 	response.SuccessPage(c, total, results)
+}
+
+// SearchConversations godoc
+// @Summary 搜索会话
+// @Description 分页搜索当前用户的会话标题、元数据、项目和消息正文，并返回是否还有下一页
+// @Tags chat
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "页码"
+// @Param page_size query int false "每页数量"
+// @Param q query string false "搜索关键词；为空时返回最近会话"
+// @Success 200 {object} ConversationSearchListResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 500 {object} ErrorDoc
+// @Router /conversations/search [get]
+// SearchConversations 搜索会话。
+func (h *Handler) SearchConversations(c *gin.Context) {
+	userID := middleware.MustUserID(c)
+	page, pageSize := pageParams(c)
+	searchQuery := strings.TrimSpace(c.Query("q"))
+	if len([]rune(searchQuery)) > maxConversationSearchQueryRunes {
+		response.ErrorWithCode(c, http.StatusBadRequest, response.CodeRequestInvalidQuery, "search query is too long")
+		return
+	}
+	items, hasMore, err := h.service.SearchConversations(
+		c.Request.Context(),
+		userID,
+		page,
+		pageSize,
+		searchQuery,
+	)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "search conversations failed")
+		return
+	}
+	results := make([]ConversationSearchResultResponse, 0, len(items))
+	for _, item := range items {
+		results = append(results, toConversationSearchResultResponse(item))
+	}
+	response.Success(c, ConversationSearchPageResponse{
+		HasMore: hasMore,
+		Results: results,
+	})
 }
 
 // GetConversationDefaultModelCandidate godoc
@@ -185,6 +235,84 @@ func (h *Handler) ExportConversation(c *gin.Context) {
 	)
 
 	response.Success(c, toConversationExportResponse(item))
+}
+
+type userExportManifest struct {
+	Type      string `json:"_type"`
+	Complete  bool   `json:"complete"`
+	Exported  int64  `json:"exported"`
+	Failed    int    `json:"failed"`
+	FailedIDs []uint `json:"failedIDs,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ExportAllConversations godoc
+// @Summary 导出当前用户全部对话
+// @Description 流式导出当前用户全部会话及消息为 NDJSON 文件
+// @Tags chat
+// @Produce application/x-ndjson
+// @Security BearerAuth
+// @Success 200 {string} string "NDJSON stream"
+// @Failure 500 {object} ErrorDoc
+// @Router /conversations/export [get]
+func (h *Handler) ExportAllConversations(c *gin.Context) {
+	userID := middleware.MustUserID(c)
+
+	h.recordAudit(c, "export_all_conversations", "conversation", "", map[string]interface{}{"scope": "user"})
+
+	c.Header("Content-Type", "application/x-ndjson")
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="my-conversations-%s.jsonl"`, time.Now().UTC().Format("20060102-150405")))
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusOK)
+
+	const batchSize = 50
+	var lastID uint
+	encoder := json.NewEncoder(c.Writer)
+	exported := int64(0)
+	var failedIDs []uint
+	writeManifest := func(complete bool, exportErr string) {
+		_ = encoder.Encode(userExportManifest{
+			Type:      "export_manifest",
+			Complete:  complete,
+			Exported:  exported,
+			Failed:    len(failedIDs),
+			FailedIDs: failedIDs,
+			Error:     exportErr,
+		})
+		c.Writer.Flush()
+	}
+
+	for {
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		conversations, err := h.service.ListUserConversationsAfterID(c.Request.Context(), userID, lastID, batchSize)
+		if err != nil {
+			writeManifest(false, "failed to list conversations")
+			return
+		}
+		if len(conversations) == 0 {
+			break
+		}
+		for i := range conversations {
+			result, err := h.service.ExportUserConversationData(c.Request.Context(), userID, &conversations[i])
+			if err != nil {
+				failedIDs = append(failedIDs, conversations[i].ID)
+				continue
+			}
+			if err := encoder.Encode(ToConversationExportResponse(result)); err != nil {
+				return
+			}
+			exported++
+		}
+		c.Writer.Flush()
+		lastID = conversations[len(conversations)-1].ID
+		if len(conversations) < batchSize {
+			break
+		}
+	}
+
+	writeManifest(true, "")
 }
 
 // RenameConversation godoc
@@ -284,6 +412,62 @@ func (h *Handler) RegenerateConversationTitle(c *gin.Context) {
 	response.Success(c, toConversationResponse(item))
 }
 
+// UpdateConversationLabels godoc
+// @Summary 更新会话标签
+// @Description 替换指定会话的标签；传入空数组可清空标签
+// @Tags chat
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "会话 public_id"
+// @Param body body UpdateConversationLabelsRequest true "会话标签"
+// @Success 200 {object} ConversationUpdateResponseDoc
+// @Failure 400 {object} ErrorDoc
+// @Failure 404 {object} ErrorDoc
+// @Failure 500 {object} ErrorDoc
+// @Router /conversations/{id}/labels [patch]
+func (h *Handler) UpdateConversationLabels(c *gin.Context) {
+	userID := middleware.MustUserID(c)
+	publicID, err := stringParam(c, "id")
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "invalid conversation id")
+		return
+	}
+
+	var req UpdateConversationLabelsRequest
+	if err = c.ShouldBindJSON(&req); err != nil {
+		response.InvalidRequestBody(c, err)
+		return
+	}
+	if req.Labels == nil {
+		response.Error(c, http.StatusBadRequest, "labels are required")
+		return
+	}
+
+	item, err := h.service.UpdateConversationLabels(c.Request.Context(), userID, publicID, *req.Labels)
+	if err != nil {
+		switch {
+		case errors.Is(err, appconversation.ErrInvalidConversationLabels):
+			response.Error(c, http.StatusBadRequest, "invalid conversation labels")
+			return
+		case errors.Is(err, appconversation.ErrConversationNotFound):
+			response.Error(c, http.StatusNotFound, "conversation not found")
+			return
+		default:
+			response.Error(c, http.StatusInternalServerError, "update conversation labels failed")
+			return
+		}
+	}
+
+	h.recordAudit(c, "update_conversation_labels",
+		"conversation",
+		item.PublicID,
+		map[string]string{"labelsJSON": item.LabelsJSON},
+	)
+
+	response.Success(c, toConversationResponse(item))
+}
+
 // SetConversationStar godoc
 // @Summary 设置会话星标
 // @Description 设置指定会话是否星标
@@ -312,7 +496,7 @@ func (h *Handler) SetConversationStar(c *gin.Context) {
 		return
 	}
 
-	item, err := h.service.SetConversationStar(c.Request.Context(), userID, publicID, req.Starred)
+	item, err := h.service.SetConversationStar(c.Request.Context(), userID, publicID, *req.Starred)
 	if err != nil {
 		if errors.Is(err, appconversation.ErrConversationNotFound) {
 			response.Error(c, http.StatusNotFound, "conversation not found")
@@ -359,7 +543,7 @@ func (h *Handler) SetConversationArchive(c *gin.Context) {
 		return
 	}
 
-	item, err := h.service.SetConversationArchived(c.Request.Context(), userID, publicID, req.Archived)
+	item, err := h.service.SetConversationArchived(c.Request.Context(), userID, publicID, *req.Archived)
 	if err != nil {
 		if errors.Is(err, appconversation.ErrConversationNotFound) {
 			response.Error(c, http.StatusNotFound, "conversation not found")

@@ -16,11 +16,13 @@ export type ChatSettings = {
   showBillingCost: boolean;
   markdownRender: boolean;
   autoGenerateTitle: boolean;
+  autoGenerateLabels: boolean;
   deleteFilesByDefault: boolean;
   contextCompactAuto: boolean;
   restoreDraftOnFailure: boolean;
   preserveConversationDrafts: boolean;
   reuseModelOptions: boolean;
+  reasoningContentPassback: boolean;
   inputHeight: ChatInputHeight;
   contentWidth: ChatContentWidth;
   fileMode: FileMode;

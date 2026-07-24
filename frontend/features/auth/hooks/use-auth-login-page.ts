@@ -155,10 +155,6 @@ export function useLoginPage({ nextPath }: UseLoginPageInput) {
   }, []);
 
   React.useEffect(() => {
-    document.title = settings.title?.trim() || t("title");
-  }, [settings.title, t]);
-
-  React.useEffect(() => {
     if (mode === "login" && !passwordLoginEnabled && loginProviders.length === 0 && canShowRegister) {
       setMode("register");
     } else if (mode === "register" && !canShowRegister) {
@@ -244,6 +240,7 @@ export function useLoginPage({ nextPath }: UseLoginPageInput) {
       params.set("next", resolvedNextPath);
       params.set("code_challenge", pkce.challenge);
       params.set("intent", intent);
+      // OAuth must use a full document navigation so the provider redirect can leave the app origin.
       window.location.href = `${resolveApiBaseURL()}/api/v1/auth/providers/${encodeURIComponent(slug)}/start?${params.toString()}`;
     } catch {
       toast.error(t("toasts.providerStartFailed"));

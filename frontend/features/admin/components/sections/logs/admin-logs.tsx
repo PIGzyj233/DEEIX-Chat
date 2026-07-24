@@ -48,6 +48,7 @@ import { AdminDateRangeFilter, ADMIN_DATE_PICKER_TRIGGER_CLASSNAME } from "@/fea
 import { AdminDateTimePicker } from "@/features/admin/components/admin-date-time-picker";
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
 import { CopyActionButton } from "@/shared/components/copy-action";
+import { useDialogSnapshot } from "@/shared/hooks/use-dialog-snapshot";
 import type {
   AdminAuditLogDTO,
   AdminConversationEventDTO,
@@ -65,19 +66,16 @@ import {
   CONVERSATION_EVENT_SORT_OPTIONS,
   PAYMENT_ORDER_SORT_OPTIONS,
   SECURITY_LOG_SORT_OPTIONS,
-  SYSTEM_EVENT_SORT_OPTIONS,
   USAGE_LOG_SORT_OPTIONS,
   useAdminConversationEvents,
   useAdminLogs,
   useAdminPaymentOrders,
   useAdminSecurityLogs,
-  useAdminSystemEvents,
   useAdminUsageLogs,
   type AuditLogSortValue,
   type ConversationEventSortValue,
   type PaymentOrderSortValue,
   type SecurityLogSortValue,
-  type SystemEventSortValue,
   type UsageLogSortValue,
 } from "@/features/admin/hooks/use-admin-logs";
 import { cn } from "@/lib/utils";
@@ -662,10 +660,11 @@ function DetailBlock({ title, children }: { title: string; children: React.React
   );
 }
 
-function LogDetailSheet({ detail, onClose }: { detail: LogDetail | null; onClose: () => void }) {
+function LogDetailSheet({ detail: rawDetail, onClose }: { detail: LogDetail | null; onClose: () => void }) {
   const locale = useLocale();
   const t = useTranslations("adminLogs.detail");
   const usageLabels = useUsageBillingLabels();
+  const detail = useDialogSnapshot(rawDetail);
   const copyMessages = React.useMemo(() => ({
     copied: t("copied", { label: "" }).trim(),
     failed: t("copyFailed"),
@@ -722,7 +721,7 @@ function LogDetailSheet({ detail, onClose }: { detail: LogDetail | null; onClose
   const formattedJSON = formatJSON(detailJSON);
 
   return (
-    <Sheet open={Boolean(detail)} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={Boolean(rawDetail)} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="sm:max-w-[480px]">
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
@@ -887,6 +886,13 @@ function LogDetailSheet({ detail, onClose }: { detail: LogDetail | null; onClose
                 <DetailRow label={t("fields.userID")} value={detail.item.userID} mono />
                 <DetailRow label={t("fields.conversationID")} value={detail.item.conversationID} mono />
                 <DetailRow label={t("fields.messageID")} value={detail.item.messageID} mono />
+              </DetailBlock>
+              <DetailBlock title={t("blocks.modelRoute")}>
+                <DetailRow label={t("fields.platformModel")} value={detail.item.platformModelName || "-"} mono />
+                <DetailRow label={t("fields.upstreamName")} value={detail.item.upstreamName || "-"} />
+                <DetailRow label={t("fields.upstreamModel")} value={detail.item.upstreamModelName || "-"} mono />
+                <DetailRow label={t("fields.bindingCode")} value={detail.item.routedBindingCode || "-"} mono />
+                <DetailRow label={t("fields.protocol")} value={detail.item.providerProtocol || "-"} />
               </DetailBlock>
               <DetailBlock title={t("blocks.tool")}>
                 <DetailRow label={t("fields.toolName")} value={detail.item.toolName || "-"} />
@@ -1154,134 +1160,6 @@ function AuthLogTable({ onOpenDetail }: { onOpenDetail: (item: AdminUserAuthEven
         total={logs.total}
         onPageChange={(nextPage) => void logs.loadSecurityLogs(nextPage, logs.pageSize)}
         onPageSizeChange={(nextPageSize) => void logs.loadSecurityLogs(1, nextPageSize)}
-      />
-    </div>
-  );
-}
-
-function SystemEventTable({ onOpenDetail }: { onOpenDetail: (item: AdminSystemEventDTO) => void }) {
-  const locale = useLocale();
-  const t = useTranslations("adminLogs");
-  const logs = useAdminSystemEvents();
-  const virtualRows = useVirtualTableRows(logs.events, {
-    enabled: logs.events.length > 100,
-    estimateSize: 40,
-  });
-
-  return (
-    <div className="space-y-3">
-      <TableToolbar
-        query={logs.query}
-        onQueryChange={logs.setQuery}
-        queryPlaceholder={t("system.searchPlaceholder")}
-        filters={[
-          {
-            key: "level",
-            label: t("columns.level"),
-            value: logs.levelFilter,
-            onValueChange: logs.setLevelFilter,
-            options: [
-              { label: t("filters.allLevels"), value: "" },
-              { label: t("filters.levels.info"), value: "info" },
-              { label: t("filters.levels.warn"), value: "warn" },
-              { label: t("filters.levels.error"), value: "error" },
-            ],
-          },
-          {
-            key: "source",
-            label: t("columns.source"),
-            value: logs.sourceFilter,
-            onValueChange: logs.setSourceFilter,
-            options: logs.sourceOptions,
-          },
-          {
-            key: "event",
-            label: t("columns.event"),
-            value: logs.eventFilter,
-            onValueChange: logs.setEventFilter,
-            options: logs.eventOptions,
-          },
-          {
-            key: "created_range",
-            label: t("filters.timeRange"),
-            active: Boolean(logs.createdFromFilter || logs.createdToFilter),
-            content: (
-              <AdminDateRangeFilter
-                fromValue={logs.createdFromFilter}
-                toValue={logs.createdToFilter}
-                onFromChange={logs.setCreatedFromFilter}
-                onToChange={logs.setCreatedToFilter}
-                disabled={logs.loading}
-              />
-            ),
-          },
-        ]}
-        sort={{
-          value: logs.sortValue,
-          onValueChange: (value) => logs.setSortValue(value as SystemEventSortValue),
-          options: SYSTEM_EVENT_SORT_OPTIONS.map((item) => ({ label: t(item.labelKey), value: item.value })),
-        }}
-        loading={logs.loading}
-        onRefresh={() => void logs.loadSystemEvents(logs.page, logs.pageSize)}
-      />
-
-      <Table
-        viewportRef={virtualRows.viewportRef}
-        viewportClassName={virtualRows.viewportClassName}
-        viewportStyle={virtualRows.viewportStyle}
-      >
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="w-[72px]">ID</TableHead>
-            <TableHead>{t("columns.level")}</TableHead>
-            <TableHead>{t("columns.source")}</TableHead>
-            <TableHead>{t("columns.event")}</TableHead>
-            <TableHead>{t("columns.message")}</TableHead>
-            <TableHead>{t("columns.resource")}</TableHead>
-            <TableHead>{t("columns.time")}</TableHead>
-            <TableHead>{t("columns.requestID")}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {logs.loading && logs.events.length === 0 ? <TableLoadingRow colSpan={8} /> : null}
-          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={8} height={virtualRows.paddingTop} /> : null}
-          {logs.events.length > 0 ? virtualRows.rows.map(({ item }) => (
-            <TableRow key={item.id} className="cursor-pointer" onClick={() => onOpenDetail(item)}>
-              <TableCell className="font-mono text-xs text-foreground">{item.id}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">{item.level || "-"}</TableCell>
-              <TableCell>
-                <div className="max-w-[8rem] truncate" title={item.source || "-"}>{item.source || "-"}</div>
-              </TableCell>
-              <TableCell>
-                <div className="max-w-[12rem] truncate" title={item.event || "-"}>{item.event || "-"}</div>
-              </TableCell>
-              <TableCell>
-                <div className="max-w-[18rem] truncate text-muted-foreground" title={item.message || "-"}>{item.message || "-"}</div>
-              </TableCell>
-              <TableCell className="text-muted-foreground">
-                <div className="max-w-[10rem] truncate" title={item.resourceID ? `${item.resource}:${item.resourceID}` : item.resource || "-"}>
-                  {item.resourceID ? `${item.resource}:${item.resourceID}` : item.resource || "-"}
-                </div>
-              </TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(item.createdAt, locale)}</TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">
-                <div className="max-w-[14rem] truncate" title={item.requestID || "-"}>{item.requestID || "-"}</div>
-              </TableCell>
-            </TableRow>
-          )) : null}
-          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={8} height={virtualRows.paddingBottom} /> : null}
-          {!logs.loading && logs.events.length === 0 ? <TableEmptyRow colSpan={8}>{t("system.empty")}</TableEmptyRow> : null}
-        </TableBody>
-      </Table>
-
-      <TablePagination
-        loading={logs.loading}
-        page={logs.page}
-        pageCount={logs.pageCount}
-        pageSize={logs.pageSize}
-        total={logs.total}
-        onPageChange={(nextPage) => void logs.loadSystemEvents(nextPage, logs.pageSize)}
-        onPageSizeChange={(nextPageSize) => void logs.loadSystemEvents(1, nextPageSize)}
       />
     </div>
   );
@@ -1671,14 +1549,15 @@ function ConversationEventTable({ onOpenDetail }: { onOpenDetail: (item: AdminCo
             <TableHead>{t("columns.scope")}</TableHead>
             <TableHead>{t("columns.event")}</TableHead>
             <TableHead>{t("columns.status")}</TableHead>
+            <TableHead>{t("columns.upstream")}</TableHead>
             <TableHead>{t("columns.tool")}</TableHead>
             <TableHead>{t("columns.runID")}</TableHead>
             <TableHead>{t("columns.time")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {logs.loading && logs.events.length === 0 ? <TableLoadingRow colSpan={8} /> : null}
-          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={8} height={virtualRows.paddingTop} /> : null}
+          {logs.loading && logs.events.length === 0 ? <TableLoadingRow colSpan={9} /> : null}
+          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={9} height={virtualRows.paddingTop} /> : null}
           {logs.events.length > 0 ? virtualRows.rows.map(({ item }) => (
             <TableRow key={item.id} className="cursor-pointer" onClick={() => onOpenDetail(item)}>
               <TableCell className="font-mono text-xs text-foreground">{item.id}</TableCell>
@@ -1691,6 +1570,9 @@ function ConversationEventTable({ onOpenDetail }: { onOpenDetail: (item: AdminCo
               </TableCell>
               <TableCell className="whitespace-nowrap">{eventStatusLabel(item.status)}</TableCell>
               <TableCell>
+                <div className="max-w-[12rem] truncate text-muted-foreground" title={item.upstreamName || "-"}>{item.upstreamName || "-"}</div>
+              </TableCell>
+              <TableCell>
                 <div className="max-w-[10rem] truncate text-muted-foreground" title={item.toolName || "-"}>{item.toolName || "-"}</div>
               </TableCell>
               <TableCell className="font-mono text-xs text-muted-foreground">
@@ -1699,8 +1581,8 @@ function ConversationEventTable({ onOpenDetail }: { onOpenDetail: (item: AdminCo
               <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(item.createdAt, locale)}</TableCell>
             </TableRow>
           )) : null}
-          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={8} height={virtualRows.paddingBottom} /> : null}
-          {!logs.loading && logs.events.length === 0 ? <TableEmptyRow colSpan={8}>{t("conversation.empty")}</TableEmptyRow> : null}
+          {logs.events.length > 0 ? <VirtualTablePaddingRow colSpan={9} height={virtualRows.paddingBottom} /> : null}
+          {!logs.loading && logs.events.length === 0 ? <TableEmptyRow colSpan={9}>{t("conversation.empty")}</TableEmptyRow> : null}
         </TableBody>
       </Table>
 

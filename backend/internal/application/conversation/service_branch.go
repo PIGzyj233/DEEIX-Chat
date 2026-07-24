@@ -147,8 +147,10 @@ func normalizeDefaultBranchContext(
 		return nil, nil
 	}
 
-	end := len(ancestors)
-	for end > 0 && !isContextMessage(&ancestors[end-1]) {
+	contextMessages := recoverAssistantRetryUserStates(ancestors)
+
+	end := len(contextMessages)
+	for end > 0 && !isContextMessage(&contextMessages[end-1]) {
 		end--
 	}
 	if end == 0 {
@@ -157,18 +159,58 @@ func normalizeDefaultBranchContext(
 
 	start := 0
 	for index := end - 1; index >= 0; index-- {
-		if !isContextMessage(&ancestors[index]) {
+		if !isContextMessage(&contextMessages[index]) {
 			start = index + 1
 			break
 		}
 	}
 
-	normalized := append([]model.Message(nil), ancestors[start:end]...)
+	normalized := append([]model.Message(nil), contextMessages[start:end]...)
 	if len(normalized) == 0 {
 		return nil, nil
 	}
 	nextParent := normalized[len(normalized)-1]
 	return normalized, &nextParent
+}
+
+// recoverAssistantRetryUserStates makes a reused user message valid context
+// after its assistant retry produced usable output. Persisted history remains
+// unchanged so the original failed run can still be diagnosed.
+func recoverAssistantRetryUserStates(messages []model.Message) []model.Message {
+	var recovered []model.Message
+	for index := range messages {
+		if !isRecoveredAssistantRetryUser(messages, index) {
+			continue
+		}
+		if recovered == nil {
+			recovered = append([]model.Message(nil), messages...)
+		}
+		recovered[index].Status = "success"
+		recovered[index].ErrorCode = ""
+		recovered[index].ErrorMessage = ""
+	}
+	if recovered == nil {
+		return messages
+	}
+	return recovered
+}
+
+func isRecoveredAssistantRetryUser(messages []model.Message, index int) bool {
+	if index < 0 || index+1 >= len(messages) {
+		return false
+	}
+	userMessage := &messages[index]
+	retryAssistant := &messages[index+1]
+	if userMessage.Role != "user" || !strings.EqualFold(strings.TrimSpace(userMessage.Status), "error") {
+		return false
+	}
+	if retryAssistant.Role != "assistant" ||
+		!strings.EqualFold(strings.TrimSpace(retryAssistant.BranchReason), "retry") ||
+		retryAssistant.SourceMessageID == nil ||
+		!isContextMessage(retryAssistant) {
+		return false
+	}
+	return retryAssistant.ParentMessageID != nil && *retryAssistant.ParentMessageID == userMessage.ID
 }
 
 func isContextMessage(item *model.Message) bool {
@@ -252,25 +294,25 @@ func (s *Service) expandContextMessagesToSnapshotBoundary(
 }
 
 // applyContextTokenBudget 按模型 Token 预算截断，保留最近消息。
-func (s *Service) applyContextTokenBudget(messages []model.Message, capabilityModelName string, capabilitiesJSON string) []model.Message {
+func (s *Service) applyContextTokenBudget(messages []model.Message, capabilityModelName string, capabilitiesJSON string, includeReasoningContent bool) []model.Message {
 	cfg := s.cfg.Snapshot()
 	if !cfg.ContextTokenBudgetEnabled || len(messages) <= 1 {
 		return messages
 	}
 	budget := llm.EffectiveContextBudgetFromCapabilities(capabilityModelName, capabilitiesJSON)
-	return truncateContextByTokenBudget(messages, budget)
+	return truncateContextByTokenBudget(messages, budget, includeReasoningContent)
 }
 
 // truncateContextByTokenBudget 从最近消息开始，保留在 budgetTokens 以内的消息。
 // 始终保留最后一条消息（当前用户输入）。
-func truncateContextByTokenBudget(messages []model.Message, budgetTokens int) []model.Message {
+func truncateContextByTokenBudget(messages []model.Message, budgetTokens int, includeReasoningContent bool) []model.Message {
 	if budgetTokens <= 0 || len(messages) == 0 {
 		return messages
 	}
 	total := 0
 	cutFrom := len(messages)
 	for i := len(messages) - 1; i >= 0; i-- {
-		msgTokens := int(estimateTokens(messages[i].Content))
+		msgTokens := int(estimateDomainMessageTokens(messages[i], includeReasoningContent))
 		if total+msgTokens > budgetTokens && cutFrom < len(messages) {
 			break
 		}
@@ -278,6 +320,14 @@ func truncateContextByTokenBudget(messages []model.Message, budgetTokens int) []
 		cutFrom = i
 	}
 	return messages[cutFrom:]
+}
+
+func estimateDomainMessageTokens(message model.Message, includeReasoningContent bool) int64 {
+	tokens := estimateTokens(message.Content)
+	if includeReasoningContent && message.Role == "assistant" {
+		tokens += estimateTokens(message.ReasoningContent)
+	}
+	return tokens
 }
 
 func buildRAGQuery(contextMessages []model.Message, currentContent string, historyTurns int) string {

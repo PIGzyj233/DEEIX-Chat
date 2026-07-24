@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import type { PendingAttachment, PendingCodeContextReference, PendingExchange } from "@/features/chat/types/chat-runtime";
+import type { PendingAttachment, PendingCodeContextReference, PendingExchangeMap } from "@/features/chat/types/chat-runtime";
 import type { ChatModelOption } from "@/features/chat/types/chat-runtime";
 import { useChatBranchState } from "@/features/chat/hooks/use-chat-branch-state";
 import { useChatSubmitStream } from "@/features/chat/hooks/use-chat-submit-stream";
@@ -23,7 +23,6 @@ export function useChatRuntime({
   selectedToolIDs,
   selectedSkills,
   htmlVisualPromptEnabled,
-  htmlVisualColorMode,
   options,
   draft,
   attachments,
@@ -31,6 +30,7 @@ export function useChatRuntime({
   maxFilesPerMessage,
   uploading,
   restoreDraftOnFailure,
+  autoGenerateLabels,
   prependNewConversation,
   onConversationCreated,
   touchByPublicID,
@@ -53,7 +53,6 @@ export function useChatRuntime({
   selectedToolIDs: number[];
   selectedSkills: SkillSummaryDTO[];
   htmlVisualPromptEnabled: boolean;
-  htmlVisualColorMode: "light" | "dark";
   options: ConversationOptions;
   draft: string;
   attachments: PendingAttachment[];
@@ -61,6 +60,7 @@ export function useChatRuntime({
   maxFilesPerMessage: number;
   uploading: boolean;
   restoreDraftOnFailure: boolean;
+  autoGenerateLabels: boolean;
   prependNewConversation: (platformModelName: string) => Promise<ConversationDTO | null | undefined>;
   onConversationCreated?: (conversationPublicID: string) => void;
   touchByPublicID: (publicID: string, patch?: Partial<ConversationDTO>) => void;
@@ -75,7 +75,7 @@ export function useChatRuntime({
   resumingRunID?: string;
 }) {
   const [showConversationLayout, setShowConversationLayout] = React.useState(false);
-  const [pendingExchange, setPendingExchange] = React.useState<PendingExchange | null>(null);
+  const [pendingExchanges, setPendingExchanges] = React.useState<PendingExchangeMap>({});
   const previousResetTokenRef = React.useRef(resetToken);
   const liveServerRunIDs = React.useMemo(() => {
     const normalized = resumingRunID.trim();
@@ -86,7 +86,7 @@ export function useChatRuntime({
     conversationID,
     resetToken,
     messages,
-    pendingExchange,
+    pendingExchanges,
     liveRunIDs: liveServerRunIDs,
   });
 
@@ -98,7 +98,6 @@ export function useChatRuntime({
     selectedToolIDs,
     selectedSkills,
     htmlVisualPromptEnabled,
-    htmlVisualColorMode,
     options,
     draft,
     attachments,
@@ -106,6 +105,7 @@ export function useChatRuntime({
     maxFilesPerMessage,
     uploading,
     restoreDraftOnFailure,
+    autoGenerateLabels,
     prependNewConversation,
     onConversationCreated,
     touchByPublicID,
@@ -115,8 +115,8 @@ export function useChatRuntime({
     setAttachments,
     setContextReferences,
     releaseAttachments,
-    pendingExchange,
-    setPendingExchange,
+    pendingExchanges,
+    setPendingExchanges,
     setBranchSelections: branchState.setBranchSelections,
     showConversationLayout,
     setShowConversationLayout,
@@ -146,7 +146,6 @@ export function useChatRuntime({
       return;
     }
     previousResetTokenRef.current = resetToken;
-    setPendingExchange(null);
     setShowConversationLayout(false);
   }, [resetToken]);
 

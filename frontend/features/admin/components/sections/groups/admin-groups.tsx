@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/table";
 import { TablePagination, TableToolbar, type TableToolbarFilter } from "@/components/ui/table-tools";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
+import { useDialogSnapshot } from "@/shared/hooks/use-dialog-snapshot";
 import { resolveAdminErrorMessage } from "@/features/admin/utils/admin-error";
 import { invalidateAdminReferenceDataCache } from "@/features/admin/api/reference-data";
 import { listAllAdminPages } from "@/features/admin/api/shared";
@@ -58,7 +59,8 @@ import { listAdminUsers } from "@/features/admin/api/accounts";
 import { resolveProtocolLabel, sortProtocolsForDisplay } from "@/features/admin/utils/llm-display";
 import { ADAPTER_LABELS } from "@/features/admin/types/llm";
 import type { AdminLLMModelDTO, AdminLLMUpstreamView } from "@/features/admin/api/llm.types";
-import type { IdentityProviderDTO, UserDTO } from "@/shared/api/auth.types";
+import type { AdminUserDTO } from "@/features/admin/api/admin.types";
+import type { IdentityProviderDTO } from "@/shared/api/auth.types";
 import { cn } from "@/lib/utils";
 import { parseProtocolsJSON } from "@/shared/lib/model-protocols";
 import { KNOWN_VENDOR_OPTIONS } from "@/shared/lib/model-identity";
@@ -130,7 +132,7 @@ function useSubscriptionStatusLabel() {
 }
 
 function resolveUserSubscriptionLabel(
-  user: UserDTO,
+  user: AdminUserDTO,
   resolveSubscriptionStatusLabel: (value: string | null | undefined) => string,
 ): string {
   const planName = user.subscriptionPlanName.trim();
@@ -160,6 +162,7 @@ export function AdminGroupsPage() {
   const [createOpen, setCreateOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<PermissionGroup | null>(null);
   const [deleting, setDeleting] = React.useState<PermissionGroup | null>(null);
+  const stableDeleting = useDialogSnapshot(deleting);
   const [deletePending, setDeletePending] = React.useState(false);
 
   const fetchGroups = React.useCallback(async () => {
@@ -413,11 +416,11 @@ export function AdminGroupsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("confirmDeleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting
+              {stableDeleting
                 ? t("confirmDeleteWithImpact", {
-                    models: deleting.manualModelCount ?? 0,
-                    rules: deleting.ruleModelCount ?? 0,
-                    users: deleting.manualUserCount ?? 0,
+                    models: stableDeleting.manualModelCount ?? 0,
+                    rules: stableDeleting.ruleModelCount ?? 0,
+                    users: stableDeleting.manualUserCount ?? 0,
                   })
                 : null}
             </AlertDialogDescription>
@@ -573,7 +576,7 @@ function GroupEditSheet({
   const [modelReloadKey, setModelReloadKey] = React.useState(0);
   const [modelLoading, setModelLoading] = React.useState(false);
   const [modelBulkLoading, setModelBulkLoading] = React.useState(false);
-  const [userRows, setUserRows] = React.useState<UserDTO[]>([]);
+  const [userRows, setUserRows] = React.useState<AdminUserDTO[]>([]);
   const [userTotal, setUserTotal] = React.useState(0);
   const [userPage, setUserPage] = React.useState(1);
   const [userPageSize, setUserPageSizeState] = React.useState(GROUP_PICKER_PAGE_SIZE_DEFAULT);
@@ -586,35 +589,13 @@ function GroupEditSheet({
   const [userBulkLoading, setUserBulkLoading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [accessDialog, setAccessDialog] = React.useState<"models" | "users" | null>(null);
+  const stableGroup = useDialogSnapshot(group);
 
   React.useEffect(() => {
     if (!group) {
-      setModelIDs(new Set());
-      setModelRules([]);
-      setUserIDs(new Set());
       setSelectionLoading(false);
-      setSelectionLoaded(false);
-      setModelRows([]);
-      setModelTotal(0);
-      setModelPage(1);
-      setModelPageSizeState(GROUP_PICKER_PAGE_SIZE_DEFAULT);
-      setModelQuery("");
-      setModelUpstreamOptions([]);
-      setModelUpstreamFilter("");
-      setModelVendorFilter("");
-      setModelProtocolFilter("");
-      setModelReloadKey(0);
       setModelLoading(false);
       setModelBulkLoading(false);
-      setUserRows([]);
-      setUserTotal(0);
-      setUserPage(1);
-      setUserPageSizeState(GROUP_PICKER_PAGE_SIZE_DEFAULT);
-      setUserQuery("");
-      setUserSubscriptionFilter("");
-      setUserIdentityFilter("");
-      setUserIdentityProviderOptions([]);
-      setUserReloadKey(0);
       setUserLoading(false);
       setUserBulkLoading(false);
       setAccessDialog(null);
@@ -839,7 +820,9 @@ function GroupEditSheet({
       );
       setModelIDs((current) => {
         const next = new Set(current);
-        rows.forEach((model) => next.add(model.id));
+        rows.forEach((model) => {
+          next.add(model.id);
+        });
         return next;
       });
     } catch (error) {
@@ -863,7 +846,9 @@ function GroupEditSheet({
       );
       setUserIDs((current) => {
         const next = new Set(current);
-        rows.forEach((user) => next.add(user.id));
+        rows.forEach((user) => {
+          next.add(user.id);
+        });
         return next;
       });
     } catch (error) {
@@ -1032,9 +1017,9 @@ function GroupEditSheet({
     ],
   );
 
-  const isDefaultGroup = group?.isDefault ?? false;
-  const groupUserCount = group?.userCount ?? 0;
-  const subscriptionUserCount = group?.subscriptionUserCount ?? 0;
+  const isDefaultGroup = stableGroup?.isDefault ?? false;
+  const groupUserCount = stableGroup?.userCount ?? 0;
+  const subscriptionUserCount = stableGroup?.subscriptionUserCount ?? 0;
 
   return (
     <>

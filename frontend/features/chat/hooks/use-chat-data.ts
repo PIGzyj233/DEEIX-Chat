@@ -99,6 +99,15 @@ export function useChatData(
   const pendingAssistantContentRef = React.useRef("");
   const resumeTextReplayByRunRef = React.useRef<Record<string, ResumeTextReplayState>>({});
   const activeResumeStreamRef = React.useRef<ActiveResumeStream | null>(null);
+  // 恢复游标只在对应的可见内容仍被保留时有效，两者必须同步清理。
+  const clearResumeCheckpoint = React.useCallback((runID: string) => {
+    const normalizedRunID = runID.trim();
+    if (!normalizedRunID) {
+      return;
+    }
+    delete resumeSeqByRunRef.current[normalizedRunID];
+    delete resumeTextReplayByRunRef.current[normalizedRunID];
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -151,13 +160,24 @@ export function useChatData(
           return;
         }
 
-        setState({
-          loading: false,
-          loadingOlder: false,
-          errorMsg: "",
-          messages: data.results,
-          total: data.total,
-          hasOlder: data.results.length < data.total,
+        setState((prev) => {
+          const firstTailMessageID = data.results[0]?.id ?? 0;
+          // 只有已加载过额外历史页时才保留旧区间，避免普通 reload 无限累积 tail 消息。
+          const loadedOlderMessages =
+            isConversationSwitch ||
+            firstTailMessageID <= 0 ||
+            prev.messages.length <= MESSAGE_PAGE_SIZE
+              ? []
+              : prev.messages.filter((message) => message.id < firstTailMessageID);
+          const messages = [...loadedOlderMessages, ...data.results];
+          return {
+            loading: false,
+            loadingOlder: false,
+            errorMsg: "",
+            messages,
+            total: data.total,
+            hasOlder: messages.length < data.total,
+          };
         });
       } catch {
         if (!cancelled) {
@@ -276,6 +296,7 @@ export function useChatData(
     }
 
     active.controller.abort();
+    clearResumeCheckpoint(active.runID);
     setResumingRunID("");
 
     const token = active.accessToken ?? (await resolveAccessToken());
@@ -286,7 +307,7 @@ export function useChatData(
     const result = await cancelMessageGeneration(token, active.runID).catch(() => null);
     reload();
     return Boolean(result?.canceled);
-  }, [reload]);
+  }, [clearResumeCheckpoint, reload]);
 
   const pendingAssistant = React.useMemo(() => {
     for (let index = state.messages.length - 1; index >= 0; index -= 1) {
@@ -323,6 +344,10 @@ export function useChatData(
     const clearResumeTextReplay = () => {
       delete resumeTextReplayByRun[pendingRunID];
     };
+    const isResumeInactive = () => closed || controller.signal.aborted;
+    const updateResumeState = (update: (current: ChatDataState) => ChatDataState) => {
+      setState((current) => isResumeInactive() ? current : update(current));
+    };
     resumeTextReplayByRun[pendingRunID] = {
       baseContent,
       replayedContent: afterSeq > 0 ? baseContent : "",
@@ -348,6 +373,9 @@ export function useChatData(
           signal: controller.signal,
           afterSeq,
           onEventSeq: (seq) => {
+            if (isResumeInactive()) {
+              return;
+            }
             resumeSeqByRunRef.current[pendingRunID] = Math.max(resumeSeqByRunRef.current[pendingRunID] ?? 0, seq);
           },
           onMediaStatus: (event) => {
@@ -361,7 +389,7 @@ export function useChatData(
                   : status === "saving_artifact"
                     ? tSubmit(contentType === "video" ? "mediaStatus.videoSavingArtifact" : "mediaStatus.savingArtifact")
                     : event.message.trim() || status;
-            setState((prev) => ({
+            updateResumeState((prev) => ({
               ...prev,
               messages: prev.messages.map((message) =>
                 message.runID === pendingRunID && message.role === "assistant" && message.status === "pending"
@@ -371,12 +399,15 @@ export function useChatData(
             }));
           },
           onMediaImageDelta: (event) => {
+            if (isResumeInactive()) {
+              return;
+            }
             clearResumeTextReplay();
             const previewMarkdown = buildMediaImagePreviewMarkdown(event, tSubmit("imagePreviewAlt"));
             if (!previewMarkdown) {
               return;
             }
-            setState((prev) => ({
+            updateResumeState((prev) => ({
               ...prev,
               messages: prev.messages.map((message) =>
                 message.runID === pendingRunID && message.role === "assistant" && message.status === "pending"
@@ -386,15 +417,20 @@ export function useChatData(
             }));
           },
           onDelta: (delta) => {
-            const replayState =
-              resumeTextReplayByRun[pendingRunID] ??
-              (resumeTextReplayByRun[pendingRunID] = {
+            if (isResumeInactive()) {
+              return;
+            }
+            let replayState = resumeTextReplayByRun[pendingRunID];
+            if (!replayState) {
+              replayState = {
                 baseContent: "",
                 replayedContent: "",
                 visibleContent: "",
-              });
+              };
+              resumeTextReplayByRun[pendingRunID] = replayState;
+            }
             const nextContent = appendResumedTextDelta(replayState, delta);
-            setState((prev) => ({
+            updateResumeState((prev) => ({
               ...prev,
               messages: prev.messages.map((message) =>
                 message.runID === pendingRunID && message.role === "assistant" && message.status === "pending"
@@ -404,7 +440,7 @@ export function useChatData(
             }));
           },
           onProcessUpdate: (event) => {
-            setState((prev) => ({
+            updateResumeState((prev) => ({
               ...prev,
               messages: prev.messages.map((message) =>
                 message.runID === pendingRunID && message.role === "assistant" && message.status === "pending"
@@ -414,10 +450,13 @@ export function useChatData(
             }));
           },
           onUpstreamThinkDelta: (event) => {
+            if (isResumeInactive()) {
+              return;
+            }
             upsertLiveUpstreamThinkTrace(pendingRunID, event);
           },
           onUsage: (event) => {
-            setState((prev) => ({
+            updateResumeState((prev) => ({
               ...prev,
               messages: prev.messages.map((message) =>
                 message.runID === pendingRunID && message.role === "assistant" && message.status === "pending"
@@ -438,17 +477,16 @@ export function useChatData(
           },
         });
         if (!controller.signal.aborted && completed === null) {
-          clearResumeTextReplay();
+          clearResumeCheckpoint(pendingRunID);
           reload();
         }
         if (!controller.signal.aborted && completed) {
-          delete resumeSeqByRunRef.current[pendingRunID];
-          clearResumeTextReplay();
+          clearResumeCheckpoint(pendingRunID);
           reload();
         }
       } catch (error) {
         if (!controller.signal.aborted && error instanceof Error && error.name !== "AbortError") {
-          clearResumeTextReplay();
+          clearResumeCheckpoint(pendingRunID);
           setResumingRunID("");
           reload();
         }
@@ -466,12 +504,20 @@ export function useChatData(
     return () => {
       closed = true;
       controller.abort();
-      clearResumeTextReplay();
+      clearResumeCheckpoint(pendingRunID);
       if (activeResumeStreamRef.current?.controller === controller) {
         activeResumeStreamRef.current = null;
       }
     };
-  }, [activeGenerationRunsRef, conversationID, failedGenerationRunsRef, pendingRunID, reload, tSubmit]);
+  }, [
+    activeGenerationRunsRef,
+    clearResumeCheckpoint,
+    conversationID,
+    failedGenerationRunsRef,
+    pendingRunID,
+    reload,
+    tSubmit,
+  ]);
 
   React.useEffect(() => {
     if (

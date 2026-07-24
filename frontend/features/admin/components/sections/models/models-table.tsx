@@ -88,6 +88,7 @@ import {
 import { resolveAdminErrorMessage } from "@/features/admin/utils/admin-error";
 import { isAdminLLMSourceAvailable } from "@/features/admin/utils/llm-source-availability";
 import { sortProtocolsForDisplay } from "@/features/admin/utils/llm-display";
+import { useDialogSnapshot } from "@/shared/hooks/use-dialog-snapshot";
 import { parseKindsJSON } from "@/shared/model/llm-schema";
 import {
   ModelSourceCircuitDialog,
@@ -393,9 +394,10 @@ const ModelTableRow = React.memo(function ModelTableRow({
         onClick={() => onToggleRow(item)}
       >
         <TableCell className="w-[44px] py-1.5 whitespace-nowrap">
-          <div className="flex h-7 items-center justify-center" onClick={(event) => event.stopPropagation()}>
+          <div className="flex h-7 items-center justify-center">
             <Checkbox
               checked={selected}
+              onClick={(event) => event.stopPropagation()}
               onCheckedChange={(checked) => onSelectModel(item.id, checked === true)}
               aria-label={t("table.selectModel", { name: item.platformModelName })}
             />
@@ -754,6 +756,7 @@ export function ModelsTable({
   const [inlineSources, setInlineSources] = React.useState<Record<number, InlineSourceEntry>>({});
   const [deleteSourceTarget, setDeleteSourceTarget] = React.useState<InlineSourceDeleteTarget | null>(null);
   const [deleteSourcePending, setDeleteSourcePending] = React.useState(false);
+  const stableDeleteSourceTarget = useDialogSnapshot(deleteSourceTarget);
   const [circuitTarget, setCircuitTarget] = React.useState<InlineSourceCircuitTarget | null>(null);
   const [circuitPending, setCircuitPending] = React.useState(false);
   const inlineSourcesRef = React.useRef(inlineSources);
@@ -791,8 +794,12 @@ export function ModelsTable({
     const timers = collapseTimersRef.current;
     const frames = openFramesRef.current;
     return () => {
-      Object.values(timers).forEach((timer) => window.clearTimeout(timer));
-      Object.values(frames).forEach((frame) => window.cancelAnimationFrame(frame));
+      Object.values(timers).forEach((timer) => {
+        window.clearTimeout(timer);
+      });
+      Object.values(frames).forEach((frame) => {
+        window.cancelAnimationFrame(frame);
+      });
     };
   }, []);
 
@@ -1174,7 +1181,7 @@ export function ModelsTable({
           <AlertDialogTitle>{t("sources.deleteTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("sources.deleteDescription", {
-              name: deleteSourceTarget?.source.upstreamModelName ?? "",
+              name: stableDeleteSourceTarget?.source.upstreamModelName ?? "",
             })}
           </AlertDialogDescription>
         </AlertDialogHeader>

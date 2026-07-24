@@ -65,7 +65,9 @@ function mergeUpstreamThinkDeltaTrace(
 }
 
 function notify(runID: string) {
-  listeners.get(runID)?.forEach((listener) => listener());
+  listeners.get(runID)?.forEach((listener) => {
+    listener();
+  });
 }
 
 function subscribe(runID: string, listener: Listener) {
@@ -129,6 +131,18 @@ export function mergeLiveUpstreamThinkTrace(
     promptTrace: base?.promptTrace,
     events: base?.events,
   };
+}
+
+export function preserveRicherLiveUpstreamThinkTrace(
+  base: ChatMessageProcessTrace | undefined,
+  live: ChatMessageProcessTrace | undefined,
+) {
+  const baseContent = base?.upstreamThink?.contentMarkdown ?? "";
+  const liveContent = live?.upstreamThink?.contentMarkdown ?? "";
+  if (!live?.upstreamThink || liveContent.length <= baseContent.length) {
+    return base ?? live;
+  }
+  return mergeLiveUpstreamThinkTrace(base, live);
 }
 
 export function useLiveUpstreamThinkTrace(runID: string | null | undefined) {

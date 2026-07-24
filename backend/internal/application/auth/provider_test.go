@@ -90,6 +90,47 @@ func TestNormalizeProviderInputProtectsSuperAdminDefaultRole(t *testing.T) {
 	}
 }
 
+func TestNormalizeProviderInputValidatesLogoURL(t *testing.T) {
+	service := NewService(config.Config{JWTSecret: "test-secret"}, &providerLoginRepo{}, nil)
+
+	cases := []struct {
+		name    string
+		logoURL string
+		wantErr bool
+	}{
+		{name: "https url", logoURL: "https://example.com/logo.svg"},
+		{name: "http url", logoURL: "http://example.com/logo.svg"},
+		{name: "absolute path", logoURL: "/identity-providers/acme.svg"},
+		{name: "protocol relative url", logoURL: "//example.com/logo.svg", wantErr: true},
+		{name: "data url", logoURL: "data:image/svg+xml,<svg/>", wantErr: true},
+		{name: "javascript url", logoURL: "javascript:alert(1)", wantErr: true},
+		{name: "relative path", logoURL: "identity-providers/acme.svg", wantErr: true},
+		{name: "backslash path", logoURL: `/\example.svg`, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := service.normalizeProviderInput(UpsertIdentityProviderInput{
+				ActorRole:           domainuser.RoleAdmin,
+				Type:                domainuser.IdentityProviderTypeOIDC,
+				Name:                "Acme SSO",
+				LogoURL:             tc.logoURL,
+				ClientID:            "client",
+				ClientSecret:        "secret",
+				DiscoveryURL:        "https://example.com/.well-known/openid-configuration",
+				RegistrationEnabled: boolPtr(true),
+				DefaultRole:         domainuser.RoleUser,
+			}, nil)
+			if tc.wantErr && err == nil {
+				t.Fatalf("expected logo URL %q to be rejected", tc.logoURL)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("expected logo URL %q to be accepted, got %v", tc.logoURL, err)
+			}
+		})
+	}
+}
+
 func TestResolveProviderUserAutoRegistrationAddsUsernameSuffixOnCollision(t *testing.T) {
 	repo := &providerLoginRepo{duplicateUsernameAttempts: 1}
 	service := NewService(config.Config{JWTSecret: "test-secret"}, repo, nil)
@@ -610,60 +651,6 @@ func TestUnlinkCurrentUserIdentityRejectsLastPasswordlessLoginMethod(t *testing.
 	}
 	if repo.deletedIdentityID != 0 {
 		t.Fatalf("expected identity not to be deleted, got %d", repo.deletedIdentityID)
-	}
-}
-
-func TestGetIdentityProviderLogoFetchesConfiguredImage(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Accept") == "" {
-			t.Fatal("expected image accept header")
-		}
-		w.Header().Set("Content-Type", "image/png")
-		_, _ = w.Write([]byte{0x89, 0x50, 0x4e, 0x47})
-	}))
-	defer server.Close()
-
-	repo := &providerLoginRepo{
-		providersBySlug: map[string]*domainuser.IdentityProvider{
-			"acme": {
-				Slug:    "acme",
-				LogoURL: server.URL + "/logo.png",
-			},
-		},
-	}
-	service := NewService(config.Config{JWTSecret: "test-secret"}, repo, nil)
-
-	asset, err := service.GetIdentityProviderLogo(context.Background(), "acme")
-	if err != nil {
-		t.Fatalf("expected logo asset, got %v", err)
-	}
-	if asset.ContentType != "image/png" {
-		t.Fatalf("expected image/png, got %q", asset.ContentType)
-	}
-	if string(asset.Content) != string([]byte{0x89, 0x50, 0x4e, 0x47}) {
-		t.Fatalf("unexpected logo content: %#v", asset.Content)
-	}
-}
-
-func TestGetIdentityProviderLogoRejectsHTML(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte("<script>alert(1)</script>"))
-	}))
-	defer server.Close()
-
-	repo := &providerLoginRepo{
-		providersBySlug: map[string]*domainuser.IdentityProvider{
-			"acme": {
-				Slug:    "acme",
-				LogoURL: server.URL + "/logo.html",
-			},
-		},
-	}
-	service := NewService(config.Config{JWTSecret: "test-secret"}, repo, nil)
-
-	if _, err := service.GetIdentityProviderLogo(context.Background(), "acme"); !errors.Is(err, ErrIdentityProviderLogoUnavailable) {
-		t.Fatalf("expected unavailable error, got %v", err)
 	}
 }
 

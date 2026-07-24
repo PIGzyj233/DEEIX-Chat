@@ -381,12 +381,6 @@ func NewApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	if bootstrapSuperAdmin != nil {
-		log.Info("bootstrap superadmin created",
-			zap.String("username", bootstrapSuperAdmin.Username),
-			zap.String("password", bootstrapSuperAdmin.Password),
-		)
-	}
 	authHandler := authhttp.NewHandler(authService)
 	authModule := authhttp.NewModule(authHandler)
 	memoryRepo := memoryrepo.NewRepo(db)
@@ -462,6 +456,7 @@ func NewApp() (*App, error) {
 	adminService.SetAuthSecurityService(authService)
 	adminService.SetSystemEventService(systemEventService)
 	adminService.SetUsageLogService(billingService)
+	adminService.SetUsageStatisticsService(billingService)
 	adminService.SetOrderLogService(billingService)
 	adminService.SetConversationEventService(conversationService)
 	adminService.SetLogCleanupService(logCleanupService)
@@ -518,6 +513,15 @@ func NewApp() (*App, error) {
 		Settings:     settingsModule,
 		UserSettings: userSettingsModule,
 		User:         userModule,
+		StartupLog: func(log *zap.Logger) {
+			if log == nil || bootstrapSuperAdmin == nil {
+				return
+			}
+			log.Info("bootstrap superadmin created",
+				zap.String("username", bootstrapSuperAdmin.Username),
+				zap.String("password", bootstrapSuperAdmin.Password),
+			)
+		},
 	}, hc, rateLimiter)
 	if err != nil {
 		return nil, err

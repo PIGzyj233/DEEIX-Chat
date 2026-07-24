@@ -1,16 +1,15 @@
-import { Layers } from "@/components/animate-ui/icons/layers"
-import { MessageCircleMore } from "@/components/animate-ui/icons/message-circle-more"
-import { PlusIcon } from "@/components/ui/plus"
-import { Search } from "@/components/animate-ui/icons/search"
-import { Blend } from "@/components/animate-ui/icons/blend"
-import { BookOpenText } from "lucide-react"
-import type { NavigationItem } from "@/features/layouts/types/navigation"
+import { Layers } from "@/components/animate-ui/icons/layers";
+import { MessageCircleMore } from "@/components/animate-ui/icons/message-circle-more";
+import { PlusIcon } from "@/components/ui/plus";
+import { Search } from "@/components/animate-ui/icons/search";
+import { Blend } from "@/components/animate-ui/icons/blend";
+import { BookOpenText } from "lucide-react";
+import type { NavigationItem } from "@/features/layouts/types/navigation";
 
 export const NAVIGATION_ITEMS = [
   {
     id: "newChat",
-    title: "New chat",
-    url: "#",
+    kind: "command",
     icon: PlusIcon,
     variant: "primary",
     group: "primary",
@@ -18,38 +17,37 @@ export const NAVIGATION_ITEMS = [
   },
   {
     id: "search",
-    title: "Search",
-    url: "#",
+    kind: "command",
     icon: Search,
     group: "primary",
     shortcut: ["command", "K"],
   },
   {
     id: "recent",
-    title: "Recent",
-    url: "/recent",
+    kind: "link",
+    href: "/recent",
     icon: MessageCircleMore,
     group: "secondary",
   },
   {
     id: "files",
-    title: "Files",
-    url: "/files",
+    kind: "link",
+    href: "/files",
     icon: Layers,
     group: "secondary",
   },
   {
     id: "wiki",
-    title: "Wiki",
-    url: "/wiki",
+    kind: "link",
+    href: "/wiki",
     icon: BookOpenText,
     group: "secondary",
   },
   {
     id: "skillsPrompt",
-    title: "Skills & Prompts",
-    url: "/skills-prompt",
+    kind: "link",
+    href: "/skills-prompt",
     icon: Blend,
     group: "secondary",
   },
-] as const satisfies readonly NavigationItem[]
+] as const satisfies readonly NavigationItem[];

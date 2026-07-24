@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { SpinnerLabel } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableLoadingRow, TableRow } from "@/components/ui/table";
 import { TablePagination, TableToolbar } from "@/components/ui/table-tools";
@@ -49,6 +48,7 @@ import {
 import { resolveAdminErrorMessage } from "@/features/admin/utils/admin-error";
 import { LobeHubIcon } from "@/shared/components/lobehub-icon";
 import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
+import { useDialogSnapshot } from "@/shared/hooks/use-dialog-snapshot";
 import { cn } from "@/lib/utils";
 import { KNOWN_VENDOR_OPTIONS, resolveLobeHubIconURL, resolveModelIdentity } from "@/shared/lib/model-identity";
 
@@ -150,6 +150,9 @@ export function BillingPricesSection({ models, pricingItems, setPricingItems, lo
   const [officialPricingCatalogHasError, setOfficialPricingCatalogHasError] = React.useState(false);
   const [officialPricingSingleDialogOpen, setOfficialPricingSingleDialogOpen] = React.useState(false);
   const [freeSwitchPendingModel, setFreeSwitchPendingModel] = React.useState("");
+  const stableEditRow = useDialogSnapshot(editRow);
+  const stableForm = useDialogSnapshot(form);
+  const stableOfficialPricingImportSuggestion = useDialogSnapshot(officialPricingImportSuggestion);
 
   const rows = React.useMemo(() => buildPricingRows(models, pricingItems), [models, pricingItems]);
   const vendorFilterOptions = React.useMemo(() => {
@@ -689,7 +692,7 @@ export function BillingPricesSection({ models, pricingItems, setPricingItems, lo
       <PricingBillingDialog
         open={!!editRow && !!form}
         saving={saving}
-        form={form}
+        form={stableForm}
         setForm={setForm}
         onOpenChange={(open) => {
           if (!open && !saving) {
@@ -729,7 +732,7 @@ export function BillingPricesSection({ models, pricingItems, setPricingItems, lo
           </DialogHeader>
 
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-2">
-            {editRow ? (
+            {stableEditRow ? (
               <>
                 <div className="shrink-0 space-y-2">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
@@ -909,7 +912,7 @@ export function BillingPricesSection({ models, pricingItems, setPricingItems, lo
             </Button>
             <Button
               type="button"
-              disabled={!officialPricingMultiplierValid}
+              disabled={!officialPricingMultiplierValid || !stableOfficialPricingImportSuggestion}
               onClick={confirmOfficialPricingImport}
             >
               {t("modelPricing.officialPricingImport")}

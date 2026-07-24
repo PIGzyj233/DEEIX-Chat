@@ -77,6 +77,12 @@ function BranchTagInput({ value, onChange, placeholder, disabled }: BranchTagInp
     <div
       className="flex min-h-9 cursor-text flex-wrap gap-1.5 rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring"
       onClick={() => inputRef.current?.focus()}
+      onKeyDown={(event) => {
+        if (event.currentTarget === event.target && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          inputRef.current?.focus();
+        }
+      }}
     >
       {value.map((branch) => (
         <Badge
